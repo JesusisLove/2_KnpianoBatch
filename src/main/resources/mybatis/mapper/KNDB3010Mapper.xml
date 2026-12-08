@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+
+<mapper namespace="com.liu.knbatch.dao.KNDB3010Dao">
+
+    <!-- 来源年度的件数 -->
+    <select id="countByYear" resultType="int">
+        SELECT COUNT(*) FROM t_info_subject_edaban WHERE subject_year = #{year}
+    </select>
+
+    <!-- 把来源年度的全部记录复制为新年度（不看 del_flg；新年度已存在的跳过） -->
+    <insert id="copyToNewYear">
+        INSERT INTO t_info_subject_edaban (
+            subject_id, subject_sub_id, subject_year,
+            subject_sub_name, subject_price, del_flg
+        )
+        SELECT src.subject_id, src.subject_sub_id, #{newYear},
+               src.subject_sub_name, src.subject_price, src.del_flg
+          FROM t_info_subject_edaban src
+         WHERE src.subject_year = #{srcYear}
+           AND NOT EXISTS (
+               SELECT 1 FROM t_info_subject_edaban dst
+                WHERE dst.subject_id     = src.subject_id
+                  AND dst.subject_sub_id = src.subject_sub_id
+                  AND dst.subject_year   = #{newYear}
+           )
+    </insert>
+
+</mapper>

@@ -1,6 +1,7 @@
 package com.liu.knbatch.controller;
 
 import org.springframework.batch.core.Job;
+import org.springframework.batch.core.JobExecution;
 import org.springframework.batch.core.JobParameters;
 import org.springframework.batch.core.JobParametersBuilder;
 import org.springframework.batch.core.launch.JobLauncher;
@@ -140,11 +141,16 @@ public class BatchJobConfigController {
                     .addLong("timestamp", System.currentTimeMillis())
                     .toJobParameters();
 
-            // 5. 执行
-            jobLauncher.run(job, jobParameters);
+            // 5. 执行（同步执行，作业结束后才返回）
+            JobExecution jobExecution = jobLauncher.run(job, jobParameters);
 
             result.put("success", true);
             result.put("message", jobId + " 执行完成 (baseDate=" + baseDate + ")");
+            // 作业交回的警告（作业放在 ExecutionContext 的 warningMessage 里，如 KNDB3010 来源年度没有记录），
+            // 画面上用警告样式显示；没有警告的作业不受影响
+            if (jobExecution.getExecutionContext().containsKey("warningMessage")) {
+                result.put("warning", jobExecution.getExecutionContext().getString("warningMessage"));
+            }
             return ResponseEntity.ok(result);
 
         } catch (Exception e) {

@@ -440,6 +440,15 @@
             padding: 10px 14px;
         }
 
+        #runJobModal .run-result-warning {
+            background: linear-gradient(135deg, #fff8e1 0%, #ffecb3 100%);
+            border: 2px solid #ffa000;
+            border-radius: 10px;
+            color: #8a5300;
+            font-weight: 600;
+            padding: 10px 14px;
+        }
+
         #runJobModal .run-result-error {
             background: linear-gradient(135deg, #ffebee 0%, #ffcdd2 100%);
             border: 2px solid #f44336;
@@ -688,16 +697,22 @@
                     success: function(resp) {
                         var cls = resp.success ? 'run-result-success' : 'run-result-error';
                         var icon = resp.success ? '✅ ' : '❌ ';
-                        $('#runJobResult').removeClass('run-result-success run-result-error')
+                        var text = icon + resp.message;
+                        // 作业交回警告时（如 KNDB3010 来源年度没有记录）用黄色警告样式
+                        if (resp.success && resp.warning) {
+                            cls = 'run-result-warning';
+                            text = '⚠️ ' + resp.message + '<br>' + $('<div>').text(resp.warning).html();
+                        }
+                        $('#runJobResult').removeClass('run-result-success run-result-error run-result-warning')
                             .addClass(cls)
-                            .html(icon + resp.message)
+                            .html(text)
                             .show();
                         $btn.prop('disabled', false).text('▶ 确认执行');
                     },
                     error: function(xhr) {
                         var msg = '请求失败';
                         try { msg = JSON.parse(xhr.responseText).message || msg; } catch(e) {}
-                        $('#runJobResult').removeClass('run-result-success run-result-error')
+                        $('#runJobResult').removeClass('run-result-success run-result-error run-result-warning')
                             .addClass('run-result-error')
                             .html('❌ ' + msg).show();
                         $btn.prop('disabled', false).text('▶ 确认执行');

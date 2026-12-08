@@ -59,7 +59,7 @@
         FROM t_info_lesson l
         LEFT JOIN t_mst_student s ON l.stu_id = s.stu_id
         LEFT JOIN t_mst_subject sub ON l.subject_id = sub.subject_id
-        LEFT JOIN t_info_subject_edaban subsub ON l.subject_id = subsub.subject_id AND l.subject_sub_id = subsub.subject_sub_id
+        LEFT JOIN v_info_subject_edaban subsub ON l.subject_id = subsub.subject_id AND l.subject_sub_id = subsub.subject_sub_id
         WHERE l.schedual_type = 1
         AND DATE(l.schedual_date) BETWEEN #{startDate} AND #{endDate}
         AND l.lsn_adjusted_date IS NULL
@@ -84,7 +84,7 @@
         FROM t_info_lesson l
         LEFT JOIN t_mst_student s ON l.stu_id = s.stu_id
         LEFT JOIN t_mst_subject sub ON l.subject_id = sub.subject_id
-        LEFT JOIN t_info_subject_edaban subsub ON l.subject_id = subsub.subject_id AND l.subject_sub_id = subsub.subject_sub_id
+        LEFT JOIN v_info_subject_edaban subsub ON l.subject_id = subsub.subject_id AND l.subject_sub_id = subsub.subject_sub_id
         WHERE DATE(COALESCE(l.lsn_adjusted_date, l.schedual_date))
               BETWEEN #{startDate} AND #{endDate}
         AND l.del_flg = 0

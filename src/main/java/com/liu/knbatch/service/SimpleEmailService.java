@@ -47,6 +47,14 @@ public class SimpleEmailService {
      * 发送批处理执行结果邮件（日志内容直接在邮件正文中）
      */
     public void sendBatchNotification(String jobName, String jobDiscription, boolean success, String logContent) {
+        sendBatchNotification(jobName, jobDiscription, success, logContent, null);
+    }
+
+    /**
+     * 带警告的批处理通知：warning 不为空时，标题末尾和正文开头标出警告（作业仍算成功）
+     */
+    public void sendBatchNotification(String jobName, String jobDiscription, boolean success, String logContent,
+            String warning) {
         try {
             // 检查必要配置
             if (fromEmail == null || fromEmail.trim().isEmpty() || 
@@ -85,10 +93,13 @@ public class SimpleEmailService {
                 // 测试环境：追加环境标识
                 subject = String.format("[KNBatch-%s] %s 执行%s", deployEnvironment, jobName, status);
             }
+            if (warning != null) {
+                subject += " 【警告】" + warning;
+            }
             message.setSubject(subject);
             
             // 设置邮件正文（直接包含日志内容）
-            String emailContent = buildEmailContent(jobName, jobDiscription, success, logContent);
+            String emailContent = buildEmailContent(jobName, jobDiscription, success, logContent, warning);
             message.setText(emailContent);
             
             // 发送邮件
@@ -104,12 +115,18 @@ public class SimpleEmailService {
     /**
      * 构建邮件正文内容
      */
-    private String buildEmailContent(String jobName, String jobDiscription, boolean success, String logContent) {
+    private String buildEmailContent(String jobName, String jobDiscription, boolean success, String logContent,
+            String warning) {
         StringBuilder content = new StringBuilder();
         
         // 邮件头部信息
         content.append("KNPiano 批处理系统执行通知\n");
         content.append("========================================\n\n");
+
+        // 警告（有时放在最前面，避免夹在日志里看不到）
+        if (warning != null) {
+            content.append("⚠ 警告: ").append(warning).append("\n\n");
+        }
         
         // 基本信息
         content.append("任务名称: ").append(jobName).append(" " + jobDiscription).append("\n");

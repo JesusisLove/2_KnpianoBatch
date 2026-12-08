@@ -44,6 +44,7 @@
                subject_price    AS subjectPrice
         FROM t_info_subject_edaban
         WHERE subject_id = #{subjectId}
+          AND subject_year = YEAR(CURDATE())
           AND del_flg = 0
           AND CAST(REGEXP_REPLACE(subject_sub_id, '[^0-9]', '') AS UNSIGNED)
             >= CAST(REGEXP_REPLACE(#{currentSubjectSubId}, '[^0-9]', '') AS UNSIGNED)
@@ -58,6 +59,7 @@
         FROM t_info_subject_edaban
         WHERE subject_id = #{subjectId}
           AND subject_sub_id = #{subjectSubId}
+          AND subject_year = YEAR(CURDATE())
     </select>
 
     <!-- INSERT 学生档案新记录（操作1） -->
