@@ -1,5 +1,6 @@
 package com.liu.knbatch.controller;
 
+import org.springframework.batch.core.BatchStatus;
 import org.springframework.batch.core.Job;
 import org.springframework.batch.core.JobExecution;
 import org.springframework.batch.core.JobParameters;
@@ -143,6 +144,15 @@ public class BatchJobConfigController {
 
             // 5. 执行（同步执行，作业结束后才返回）
             JobExecution jobExecution = jobLauncher.run(job, jobParameters);
+
+            // 作业内部出错时 run() 不抛异常，只把状态记成 FAILED 等，所以要看状态判断成败
+            if (jobExecution.getStatus() != BatchStatus.COMPLETED) {
+                List<Throwable> failures = jobExecution.getAllFailureExceptions();
+                String reason = failures.isEmpty() ? "" : "：" + failures.get(0).getMessage();
+                result.put("success", false);
+                result.put("message", jobId + " 执行失败 (status=" + jobExecution.getStatus() + ")" + reason);
+                return ResponseEntity.ok(result);
+            }
 
             result.put("success", true);
             result.put("message", jobId + " 执行完成 (baseDate=" + baseDate + ")");
