@@ -5,8 +5,10 @@ import com.liu.knbatch.dao.BatchMailConfigDao;
 import com.liu.knbatch.dao.KNDB3010Dao;
 import com.liu.knbatch.service.SimpleEmailService;
 
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
+import java.time.format.ResolverStyle;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -23,6 +25,7 @@ import org.springframework.stereotype.Component;
  *       复制后，老师只需在子科目画面修改需要调价的子科目。
  * 业务逻辑：
  * 1. 新年度 = 基准日 baseDate 的年份；来源年度 = 新年度 − 1
+ *    baseDate 只接受 4 位年份或 8 位合法日期，其他格式作业失败（parseNewYear）
  *    （不用 MySQL 的 CURDATE()：MySQL 是 UTC，新加坡时间 1/1 00:30 时它还是旧一年）
  * 2. 来源年度没有记录时，不复制，作业正常结束；同时发出警告「来源年度没有记录，未生成新年度」：
  *    手动执行时显示在批处理画面的执行结果里（经由 JobExecution 的 ExecutionContext 交给画面），
@@ -70,7 +73,7 @@ public class KNDB3010Tasklet implements Tasklet {
             String jobMode = (String) chunkContext.getStepContext()
                     .getJobParameters().get("jobMode");
 
-            int newYear = Integer.parseInt(baseDate.substring(0, 4));
+            int newYear = parseNewYear(baseDate);
             int srcYear = newYear - 1;
 
             addLog(logContent, "批处理参数 - 基准日期: " + baseDate + ", 执行模式: " + jobMode
@@ -116,6 +119,23 @@ public class KNDB3010Tasklet implements Tasklet {
         } finally {
             // 发送邮件通知（成功、失败都发）
             sendEmailNotification(batchName, description, success, logContent.toString(), warning);
+        }
+    }
+
+    /**
+     * 从基准日期取新年度。只接受 4 位年份（yyyy，手动执行画面输入）
+     * 或 8 位合法日期（yyyyMMdd，留空时的今天、自动执行、命令行执行），其他一律格式错误
+     */
+    private int parseNewYear(String baseDate) {
+        if (baseDate != null && baseDate.matches("\\d{4}")) {
+            return Integer.parseInt(baseDate);
+        }
+        try {
+            return LocalDate.parse(baseDate,
+                    DateTimeFormatter.ofPattern("uuuuMMdd").withResolverStyle(ResolverStyle.STRICT)).getYear();
+        } catch (RuntimeException e) {
+            throw new IllegalArgumentException("基准日期格式不正确（" + baseDate
+                    + "），请输入 4 位年份（如 2027）或 8 位日期（如 20270101）");
         }
     }
 

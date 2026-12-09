@@ -617,10 +617,10 @@
                     </div>
                     <!-- 基准日期输入 -->
                     <div class="form-group mb-1">
-                        <label for="modalBaseDate">📅 基准日期</label>
+                        <label for="modalBaseDate" id="modalBaseDateLabel">📅 基准日期</label>
                         <input type="text" class="form-control" id="modalBaseDate"
                                placeholder="yyyyMMdd，留空使用今天">
-                        <small class="form-text text-muted" style="margin-top:4px;">
+                        <small class="form-text text-muted" id="modalBaseDateHint" style="margin-top:4px;">
                             格式：yyyyMMdd，例：20260222。留空则使用今天日期。
                         </small>
                     </div>
@@ -676,6 +676,17 @@
                 $('#runJobModal').data('job-id', jobId);
                 $('#modalJobDesc').text(jobId + ' - ' + jobDesc);
                 $('#modalBaseDate').val('');
+                // KNDB3010 只用年份，提示切换为输入年份；其他作业恢复为 8 位日期提示
+                // （这类按作业区分提示的作业多起来时，应改为放进作业配置表，不再在此逐个判断）
+                if (jobId === 'KNDB3010') {
+                    $('#modalBaseDateLabel').text('📅 新年度');
+                    $('#modalBaseDate').attr('placeholder', 'yyyy，留空使用今年');
+                    $('#modalBaseDateHint').text('格式：yyyy，例：2027。留空则使用今年。');
+                } else {
+                    $('#modalBaseDateLabel').text('📅 基准日期');
+                    $('#modalBaseDate').attr('placeholder', 'yyyyMMdd，留空使用今天');
+                    $('#modalBaseDateHint').text('格式：yyyyMMdd，例：20260222。留空则使用今天日期。');
+                }
                 $('#runJobResult').hide().html('');
                 $('#btnConfirmRun').prop('disabled', false).text('确认执行');
                 $('#runJobModal').modal('show');
