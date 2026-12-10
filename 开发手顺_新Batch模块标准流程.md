@@ -651,12 +651,35 @@ ORDER BY job_id;
 
 ## 🔨 编译和测试
 
+<a id="terminal-run-overview"></a>
+> **本节是「终端命令行执行（开发测试用）」的统一说明**。各批处理的概要设计书、详细设计书的链接跳到下面的「步骤3」。
+> - 「终端命令行执行」= 在终端用带 `--job.name=` 的命令启动，走 `KnpianoBatchApplication.executeManualJob`，执行一个作业后进程退出。只用于开发者在本地测试作业。
+>   - 例：在 Mac 的终端里输入下面这条命令并回车，就是「终端命令行执行」（以 KNDB3010、基准日期 2027-01-01 为例）：
+>     ```bash
+>     # 写法1：用 jar 包启动（需先完成步骤1 编译项目）
+>     java -jar target/knbatch-1.0.0.jar --job.name=KNDB3010_MANUAL --base.date=20270101
+>
+>     # 写法2：用 Maven 启动（不需要先打包，参数放在 -Dspring-boot.run.arguments 里）
+>     mvn spring-boot:run -Dspring-boot.run.arguments="--job.name=KNDB3010_MANUAL --base.date=20270101"
+>     ```
+>     两种写法效果相同，都走 `executeManualJob`。
+>   - 反例：同样在终端执行，但**不带** `--job.name=`，启动的是批处理 Web 服务，不是终端命令行执行：
+>     ```bash
+>     java -jar target/knbatch-1.0.0.jar
+>     mvn spring-boot:run
+>     ```
+> - 业务上的「手动执行」= 批处理 Web 画面（`/batch/job`）上的【手动执行】按钮，走 `BatchJobConfigController.runJob()`，与本节无关。
+>   - 例：浏览器打开批处理 Web 画面 → 作业配置明细里 KNDB3010 那一行 → 点【手动执行】→ 在对话框里输入新年度 `2027` → 点【确认执行】。
+> - 以下命令都在本地 Mac 上执行（2026-12-10 整理）。
+
 ### 步骤1: 编译项目
 
 ```bash
-cd $HOME/Documents/KnPianoBatchRepository/KnpianoBatch
+cd ~/Documents/KNPianoProject/2_KnpianoBatch
 mvn clean package -DskipTests
 ```
+
+生成的 jar 包：`target/knbatch-1.0.0.jar`
 
 **预期结果**:
 ```
@@ -666,8 +689,14 @@ mvn clean package -DskipTests
 
 ### 步骤2: 设置环境变量
 
+环境变量脚本在 3 号仓库 `3_KnPianoDeploySteps/3.KNPiano_Batch/0.本地运行Spring Batch之前需要设置的环境变量/` 下，按要连接的数据库选择一个，在**同一个终端**里载入：
+
 ```bash
-source setup-env-test_or_dev.sh
+# 连接 NAS 测试库
+source "../3_KnPianoDeploySteps/3.KNPiano_Batch/0.本地运行Spring Batch之前需要设置的环境变量/set_local_nasDB_batch_env.sh"
+
+# 或者：连接本地库
+source "../3_KnPianoDeploySteps/3.KNPiano_Batch/0.本地运行Spring Batch之前需要设置的环境变量/set_local_batch_env.sh"
 ```
 
 **验证环境变量**:
@@ -677,17 +706,28 @@ echo $DB_URL
 echo $SERVER_PORT
 ```
 
-### 步骤3: 手动测试（MANUAL模式）
+### 步骤3: 终端命令行执行（开发测试用）
+
+> 各批处理设计书的链接跳到这里。执行前须先完成：[步骤1 编译项目](#步骤1-编译项目)、[步骤2 设置环境变量](#步骤2-设置环境变量)。
+> 「终端命令行执行」与 Web 画面【手动执行】按钮的区别和例子，见本章开头的 [统一说明](#terminal-run-overview)。
+
+在 `2_KnpianoBatch` 目录、已载入环境变量的终端里执行：
 
 ```bash
-# 方法1: 使用Maven
-mvn spring-boot:run -Dspring-boot.run.arguments="--job.name=KNDBXXXX_MANUAL --base.date=20251216"
+# 方法1: 使用JAR包（需先完成步骤1）
+java -jar target/knbatch-1.0.0.jar --job.name=KNDBXXXX_MANUAL --base.date=20251216
 
-# 方法2: 使用JAR包
-java -jar target/knbatch-1.0.0.jar \
-  --job.name=KNDBXXXX_MANUAL \
-  --base.date=20251216
+# 方法2: 使用Maven（不需要先打包）
+mvn spring-boot:run -Dspring-boot.run.arguments="--job.name=KNDBXXXX_MANUAL --base.date=20251216"
 ```
+
+| 参数 | 说明 |
+|------|------|
+| `--job.name` | `作业ID_MANUAL`：用 `--base.date` 指定的日期；`作业ID_AUTO`：用今天的日期（不需要 `--base.date`） |
+| `--base.date` | 基准日期 `yyyyMMdd`。各作业怎么使用基准日期，见各自的详细设计书 |
+
+- 作业在数据库中被禁用（batch_enabled=0）时，终端命令行执行也能执行。
+- 终端命令行执行不启动 Tomcat、不占端口，本地批处理 Web（8081）运行中也可以执行（TC-B11，2026-12-10 修正）。
 
 **预期输出**:
 ```
@@ -700,7 +740,7 @@ KNDBXXXX {业务描述}作业开始执行
 [INFO] BUILD SUCCESS
 ```
 
-### 步骤4: 自动测试（AUTO模式）
+### 步骤4: 终端命令行执行 AUTO 模式（开发测试用）
 
 ```bash
 mvn spring-boot:run -Dspring-boot.run.arguments="--job.name=KNDBXXXX_AUTO"

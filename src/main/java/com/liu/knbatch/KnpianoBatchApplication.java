@@ -32,14 +32,35 @@ public class KnpianoBatchApplication {
     private static final DateTimeFormatter DATE_FORMATTER = DateTimeFormatter.ofPattern("yyyyMMdd");
 
     public static void main(String[] args) {
-        // 检查是否为手动执行模式
+        // 本程序有两种启动方式，只在 java -jar 启动时判断一次，之后不会再切换：
+        //   判断条件只有一个：启动参数里有没有 --job.name=（与是否在终端执行无关）
+        //
+        //   ・有 --job.name=  → 手动执行模式（executeManualJob）
+        //   ・没有             → Web服务模式（runAsWebService）
+        //
+        // 注意：批处理 Web 画面上的「手动执行」按钮【不走】手动执行模式。
+        //   按钮是在已经运行中的 Web服务模式进程里，由
+        //   BatchJobConfigController.runJob() 调用 jobLauncher.run() 执行作业，
+        //   不会经过本 main 方法，也不会调用 executeManualJob。
         boolean isManualMode = hasManualJobParameter(args);
-        
+
         if (isManualMode) {
-            // 手动执行模式：执行完退出，不启动Web容器
+            // 手动执行模式：在终端用带 --job.name= 的命令启动时走这里
+            //   例：java -jar knbatch-1.0.0.jar --job.name=KNDB3010_MANUAL --base.date=20270101
+            //   用途：只用于开发者在本地测试作业（被禁用的作业也能执行）。业务上的补跑、重跑用 Web 画面的【手动执行】按钮
+            //   动作：新开一个进程，只执行这一个作业，执行完进程退出
+            //         退出码：缺 --base.date、作业名后缀不是 _MANUAL/_AUTO 等参数错误 → exit=1
+            //                 作业在数据库中不存在 → 不执行，exit=0（executeJob 里直接 return）
+            //                 作业本身执行失败（FAILED）→ jobLauncher.run() 不抛异常，exit=0，要看日志里的执行状态
+            //   不启动Web容器（Tomcat），不占用端口（见 executeManualJob 的 WebApplicationType.NONE）
+            //   ※ application.properties 里不能写 spring.main.web-application-type，
+            //     否则会覆盖这里的 NONE，又启动 Tomcat 抢占 SERVER_PORT（TC-B11，2026-12-10 已删除该设定）
             executeManualJob(args);
         } else {
-            // Web服务模式：启动Web容器和批处理服务，持续运行
+            // Web服务模式：在终端用不带 --job.name= 的命令启动时走这里（NAS 本番、本地 8081 都是这种）
+            //   例：java -jar knbatch-1.0.0.jar
+            //   动作：启动Web容器（Tomcat，占用 SERVER_PORT），提供批处理 Web 管理画面，
+            //         并按数据库里的 Cron 设定执行定时任务，进程持续运行不退出
             runAsWebService(args);
         }
     }
