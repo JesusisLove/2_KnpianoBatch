@@ -18,25 +18,24 @@ import static org.mockito.Mockito.*;
 class SimpleEmailServiceTest {
 
     @ParameterizedTest(name = "{0} → {1}")
-    @DisplayName("生产环境以外，标题里写环境名")
+    @DisplayName("生产环境以外，标题里写环境名；正文都写环境名")
     @CsvSource({
-            "production, [KNBatch] JOB 执行成功",
-            "'测试环境 ', [KNBatch-测试环境] JOB 执行成功"
+            "production, [KNBatch] JOB 执行成功, production",
+            "'测试环境 ', [KNBatch-测试环境] JOB 执行成功, 测试环境"
     })
-    void environment(String environment, String subject) {
+    void environment(String environment, String subject, String bodyEnvironment) {
         JavaMailSender mailSender = mock(JavaMailSender.class);
         SimpleEmailService service = new SimpleEmailService();
         ReflectionTestUtils.setField(service, "mailSender", mailSender);
         ReflectionTestUtils.setField(service, "sendOnSuccess", true);
         ReflectionTestUtils.setField(service, "deployEnvironment", new DeployEnvironment(environment));
-        service.setFromEmail("from@example.com");
-        service.setToEmails("to@example.com");
 
-        service.sendBatchNotification("JOB", "说明", true, "日志");
+        service.sendBatchNotification("from@example.com", "to@example.com", "JOB", "说明", true, "日志");
 
         ArgumentCaptor<SimpleMailMessage> mail = ArgumentCaptor.forClass(SimpleMailMessage.class);
         verify(mailSender).send(mail.capture());
         assertEquals(subject, mail.getValue().getSubject());
+        assertTrue(mail.getValue().getText().contains("系统环境: " + bodyEnvironment + "\n"), mail.getValue().getText());
     }
 
     @ParameterizedTest(name = "success={0} statusText={1} → {2}")
@@ -53,10 +52,8 @@ class SimpleEmailServiceTest {
         ReflectionTestUtils.setField(service, "sendOnSuccess", true);
         ReflectionTestUtils.setField(service, "sendOnFailure", true);
         ReflectionTestUtils.setField(service, "deployEnvironment", new DeployEnvironment("生产环境"));
-        service.setFromEmail("from@example.com");
-        service.setToEmails("to@example.com");
 
-        service.sendBatchNotification("JOB", "说明", success, "日志", null, statusText);
+        service.sendBatchNotification("from@example.com", "to@example.com", "JOB", "说明", success, "日志", null, statusText);
 
         ArgumentCaptor<SimpleMailMessage> mail = ArgumentCaptor.forClass(SimpleMailMessage.class);
         verify(mailSender).send(mail.capture());

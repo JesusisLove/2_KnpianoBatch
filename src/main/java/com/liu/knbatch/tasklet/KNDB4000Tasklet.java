@@ -209,19 +209,18 @@ public class KNDB4000Tasklet implements Tasklet {
 
         try {
             if (emailService != null) {
-                emailService.setFromEmail(mailInfo.getEmailFrom());
                 // 给程序维护者发送邮件
-                emailService.setToEmails(mailInfo.getMailToDevloper());
-                emailService.sendBatchNotification(jobName, description, success, logContent);
+                emailService.sendBatchNotification(mailInfo.getEmailFrom(), mailInfo.getMailToDevloper(),
+                        jobName, description, success, logContent);
 
                 // 如果用户邮件不为空，则给用户发送邮件
                 if (!mailInfo.getEmailToUser().isEmpty()){
-                    emailService.setToEmails(mailInfo.getEmailToUser());
                     String mailContent = mailInfo.getMailContentForUser();
                     String currentYear = String.valueOf(LocalDate.now().getYear());
                     mailContent.replace("YYYY", currentYear);
                 
-                    emailService.sendBatchNotification(jobName, description, success, mailContent);
+                    emailService.sendBatchNotification(mailInfo.getEmailFrom(), mailInfo.getEmailToUser(),
+                            jobName, description, success, mailContent);
                 }
 
                 logger.info("邮件通知发送完成 - jobName: {}, success: {}", jobName, success);

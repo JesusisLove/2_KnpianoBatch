@@ -22,19 +22,6 @@ public class SimpleEmailService {
     @Autowired
     private JavaMailSender mailSender;
     
-    // @Value("${knbatch.email.from:}")
-    private String fromEmail;
-    public void setFromEmail(String fromEmail) {
-        this.fromEmail = fromEmail;
-    }
-
-    // 修改：改为String类型，支持逗号分隔的多个邮箱
-    // @Value("${knbatch.email.to}")
-    private String toEmails;
-    public void setToEmails(String toEmails) {
-        this.toEmails = toEmails;
-    }
-
     @Value("${knbatch.email.send-on-success:true}")
     private boolean sendOnSuccess;
     
@@ -46,24 +33,30 @@ public class SimpleEmailService {
 
     /**
      * 发送批处理执行结果邮件（日志内容直接在邮件正文中）
+     *
+     * 发件人和收件人必须每次作为参数传进来，不能存成这个类的成员变量：
+     * 所有作业共用这一个对象，两个作业同时发邮件时，成员变量会被另一个作业改掉，邮件就会发错人
+     *
+     * @param fromEmail 发件人邮箱
+     * @param toEmails  收件人邮箱，多个时用逗号分隔
      */
-    public void sendBatchNotification(String jobName, String jobDiscription, boolean success, String logContent) {
-        sendBatchNotification(jobName, jobDiscription, success, logContent, null);
+    public void sendBatchNotification(String fromEmail, String toEmails, String jobName, String jobDiscription, boolean success, String logContent) {
+        sendBatchNotification(fromEmail, toEmails, jobName, jobDiscription, success, logContent, null);
     }
 
     /**
      * 带警告的批处理通知：warning 不为空时，标题末尾和正文开头标出警告（作业仍算成功）
      */
-    public void sendBatchNotification(String jobName, String jobDiscription, boolean success, String logContent,
+    public void sendBatchNotification(String fromEmail, String toEmails, String jobName, String jobDiscription, boolean success, String logContent,
             String warning) {
-        sendBatchNotification(jobName, jobDiscription, success, logContent, warning, null);
+        sendBatchNotification(fromEmail, toEmails, jobName, jobDiscription, success, logContent, warning, null);
     }
 
     /**
      * 指定执行状态的批处理通知：statusText 不为空时，标题和正文的执行状态用它代替「成功／失败」
      * （如 KNDB4010 停课没有排课。作业本身仍算成功）
      */
-    public void sendBatchNotification(String jobName, String jobDiscription, boolean success, String logContent,
+    public void sendBatchNotification(String fromEmail, String toEmails, String jobName, String jobDiscription, boolean success, String logContent,
             String warning, String statusText) {
         try {
             // 检查必要配置
@@ -144,7 +137,7 @@ public class SimpleEmailService {
         content.append("执行时间: ").append(LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss EEEE"))).append("\n");
 
         // content.append("系统环境: 生产环境\n\n");
-        content.append(String.format("系统环境: %s\n\n", deployEnvironment));
+        content.append(String.format("系统环境: %s\n\n", deployEnvironment.getName()));
         
         // 分隔线
         content.append("执行日志:\n");

@@ -87,7 +87,7 @@ class KNDB4010TaskletTest {
             verify(dao).doLsnWeeklySchedual("开始日", "结束日", "kn-lsn-");
             verify(dao).updateWeeklyBatchStatus("开始日", "结束日");
             assertFalse(jobExecution.getExecutionContext().containsKey("warningMessage"));
-            verify(emailService).sendBatchNotification(anyString(), anyString(), eq(true),
+            verify(emailService).sendBatchNotification(any(), anyString(), anyString(), anyString(), eq(true),
                     eq("开始日～结束日 的周课程表已自动生成"), isNull(), isNull());
         } else {
             verifyNoInteractions(dao); // 停课时连周次表也不查
@@ -97,7 +97,7 @@ class KNDB4010TaskletTest {
                     jobExecution.getExecutionContext().getString("warningTitle"));
             assertTrue(warning.contains("勾选「" + weekName + "排课」"), warning);
             // 维护者和老师的两封邮件，内容都只有这一句
-            verify(emailService, times(2)).sendBatchNotification(anyString(), anyString(), eq(true),
+            verify(emailService, times(2)).sendBatchNotification(any(), anyString(), anyString(), anyString(), eq(true),
                     matches("^\\d{4}-\\d{2}-\\d{2}～\\d{4}-\\d{2}-\\d{2} 是年末年初停课期间，本次没有自动排课。需要上课的学生，请手动排课。$"), isNull(),
                     eq("停课（年末年初不排课）"));
         }

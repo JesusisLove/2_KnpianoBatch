@@ -258,18 +258,16 @@ public class KNDB4030Tasklet implements Tasklet {
         try {
             if (emailService != null) {
                 // 1. 给程序维护者发送执行日志邮件
-                emailService.setFromEmail(mailInfo.getEmailFrom());
-                emailService.setToEmails(mailInfo.getMailToDevloper());
-                emailService.sendBatchNotification(jobName, description,
+                emailService.sendBatchNotification(mailInfo.getEmailFrom(), mailInfo.getMailToDevloper(),
+                        jobName, description,
                         success, logContent);
 
                 // 2. 老师提醒邮件：仅当有可合并碎片课时发送（mergeReport != null）
                 if (mergeReport != null && mailInfo.getEmailToUser() != null
                         && !mailInfo.getEmailToUser().isEmpty()) {
-                    emailService.setFromEmail(mailInfo.getEmailFrom());
-                    emailService.setToEmails(mailInfo.getEmailToUser());
 
-                    emailService.sendBatchNotification(jobName, description,
+                    emailService.sendBatchNotification(mailInfo.getEmailFrom(), mailInfo.getEmailToUser(),
+                            jobName, description,
                             success, mergeReport);
                     logger.info("老师提醒邮件已发送 - jobName: {}", jobName);
                 } else {

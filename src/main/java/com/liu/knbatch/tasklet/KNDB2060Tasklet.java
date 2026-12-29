@@ -222,16 +222,15 @@ public class KNDB2060Tasklet implements Tasklet {
 
             // 从数据库邮件管理表提取邮件管理信息
             BatchMailInfo mailInfo = mailDao.selectMailInfo(jobId);
-            emailService.setFromEmail(mailInfo.getEmailFrom());
 
             // 给程序维护者发送邮件
-            emailService.setToEmails(mailInfo.getMailToDevloper());
-            emailService.sendBatchNotification(jobName, description, success, content);
+            emailService.sendBatchNotification(mailInfo.getEmailFrom(), mailInfo.getMailToDevloper(),
+                    jobName, description, success, content);
 
             // 如果用户邮件不为空，则给用户发送邮件
             if (mailInfo.getEmailToUser() != null && !mailInfo.getEmailToUser().isEmpty()) {
-                emailService.setToEmails(mailInfo.getEmailToUser());
-                emailService.sendBatchNotification(jobName, description, success, content);
+                emailService.sendBatchNotification(mailInfo.getEmailFrom(), mailInfo.getEmailToUser(),
+                        jobName, description, success, content);
             }
 
             logger.info("邮件通知发送完成 - jobName: {}, success: {}", jobName, success);

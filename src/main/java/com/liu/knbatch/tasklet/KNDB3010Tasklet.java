@@ -186,9 +186,8 @@ public class KNDB3010Tasklet implements Tasklet {
             BatchMailInfo mailInfo = mailDao.selectMailInfo(jobId);
 
             if (emailService != null) {
-                emailService.setFromEmail(mailInfo.getEmailFrom());
-                emailService.setToEmails(mailInfo.getMailToDevloper());
-                emailService.sendBatchNotification(jobName, description, success, logContent, warning);
+                emailService.sendBatchNotification(mailInfo.getEmailFrom(), mailInfo.getMailToDevloper(),
+                        jobName, description, success, logContent, warning);
 
                 logger.info("邮件通知发送完成 - jobName: {}, success: {}", jobName, success);
             } else {

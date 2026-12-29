@@ -428,18 +428,15 @@ public class KNDB5000Tasklet implements Tasklet {
                 // 从数据库邮件管理表提取邮件管理信息
                 BatchMailInfo mailInfo = mailDao.selectMailInfo(jobId);
                 // 给程序维护者发送邮件
-                emailService.setFromEmail(mailInfo.getEmailFrom());
-                emailService.setToEmails(mailInfo.getMailToDevloper());
 
                 String content = buildEmailContent(success, logContent, backupInfo);
-                emailService.sendBatchNotification(jobName, description,success, content);
+                emailService.sendBatchNotification(mailInfo.getEmailFrom(), mailInfo.getMailToDevloper(),
+                        jobName, description,success, content);
 
                 // 如果用户邮件不为空，则给用户发送邮件 Testing...
                 // if (!mailInfo.getEmailToUser().isEmpty()){
-                //     emailService.setFromEmail(mailInfo.getEmailFrom());
-                //     emailService.setToEmails(mailInfo.getEmailToUser());
                 //     content = buildEmailContent(success, mailInfo.getMailContentForUser(), backupInfo);
-                //     emailService.sendBatchNotification(jobName, description, success, content);
+                //     emailService.sendBatchNotification(mailInfo.getEmailFrom(), mailInfo.getEmailToUser(), jobName, description, success, content);
                 // }
 
                 logger.info("邮件通知发送完成 - jobName: {}, success: {}", jobName, success);

@@ -57,10 +57,6 @@ public class KNDB4020Tasklet implements Tasklet {
     @Autowired
     private CollisionReportBuilder reportBuilder;
 
-    // 成员变量：保存检测周期（邮件模板替换用）
-    private String startWeekDate;
-    private String endWeekDate;
-
     @Override
     public RepeatStatus execute(StepContribution contribution, ChunkContext chunkContext) throws Exception {
         long startTime = System.currentTimeMillis();
@@ -111,10 +107,6 @@ public class KNDB4020Tasklet implements Tasklet {
 
             String startDate = weekRange.get("startDate");
             String endDate = weekRange.get("endDate");
-
-            // 保存到成员变量（邮件模板用）
-            this.startWeekDate = startDate;
-            this.endWeekDate = endDate;
 
             addLog(logContent, "检测周期: " + startDate + " ~ " + endDate);
             logger.info("检测周期: {} ~ {}", startDate, endDate);
@@ -191,7 +183,8 @@ public class KNDB4020Tasklet implements Tasklet {
             logExecutionResult(batchName, "SUCCESS", autoLessons.size() + existingLessons.size(), collisionCount, startTime, logContent);
 
             // 发送邮件（在finally之前，因为这里可以区分是否有碰撞报告）
-            sendEmailNotification(batchName, description, success, logContent.toString(), collisionReport);
+            sendEmailNotification(batchName, description, success, logContent.toString(), collisionReport,
+                    startDate, endDate);
 
         } catch (Exception e) {
             addLog(logContent, "========== " + batchName + " 批处理执行异常 ==========");
@@ -202,7 +195,8 @@ public class KNDB4020Tasklet implements Tasklet {
             logExecutionResult(batchName, "ERROR", 0, 0, startTime, logContent);
 
             // 发送错误邮件
-            sendEmailNotification(batchName, description, success, logContent.toString(), null);
+            sendEmailNotification(batchName, description, success, logContent.toString(), null,
+                    null, null);
             throw e;
         }
 
@@ -334,7 +328,8 @@ public class KNDB4020Tasklet implements Tasklet {
      */
     private void sendEmailNotification(String jobName, String description,
                                        boolean success, String logContent,
-                                       String collisionReport) {
+                                       String collisionReport,
+                                       String startDate, String endDate) {
         // 从数据库邮件管理表提取邮件配置
         BatchMailInfo mailInfo = mailDao.selectMailInfo(JOB_ID);
 
@@ -346,22 +341,19 @@ public class KNDB4020Tasklet implements Tasklet {
         try {
             if (emailService != null) {
                 // 1. 给程序维护者发送执行日志邮件
-                emailService.setFromEmail(mailInfo.getEmailFrom());
-                emailService.setToEmails(mailInfo.getMailToDevloper());
-                emailService.sendBatchNotification(jobName, description, success, logContent);
+                emailService.sendBatchNotification(mailInfo.getEmailFrom(), mailInfo.getMailToDevloper(),
+                        jobName, description, success, logContent);
 
                 // 2. 如果有碰撞且用户邮件不为空，给用户（钢琴老师）发送碰撞报告
                 if (collisionReport != null && mailInfo.getEmailToUser() != null
                         && !mailInfo.getEmailToUser().isEmpty()) {
-                    emailService.setFromEmail(mailInfo.getEmailFrom());
-                    emailService.setToEmails(mailInfo.getEmailToUser());
 
                     // 替换邮件模板中的日期占位符
                     String mailContent = mailInfo.getMailContentForUser();
                     if (mailContent != null) {
                         mailContent = mailContent
-                                .replace("FROMDATE", this.startWeekDate != null ? this.startWeekDate : "")
-                                .replace("TODATE", this.endWeekDate != null ? this.endWeekDate : "");
+                                .replace("FROMDATE", startDate != null ? startDate : "")
+                                .replace("TODATE", endDate != null ? endDate : "");
 
                         // 追加碰撞报告详情
                         mailContent = mailContent + "\n\n" + collisionReport;
@@ -369,7 +361,8 @@ public class KNDB4020Tasklet implements Tasklet {
                         mailContent = collisionReport;
                     }
 
-                    emailService.sendBatchNotification(jobName, description, success, mailContent);
+                    emailService.sendBatchNotification(mailInfo.getEmailFrom(), mailInfo.getEmailToUser(),
+                            jobName, description, success, mailContent);
                 }
 
                 logger.info("邮件通知发送完成 - jobName: {}, success: {}", jobName, success);

@@ -206,19 +206,17 @@ public class KNDB2020Tasklet implements Tasklet {
                 String emailContent = buildEmailContent(success, logContent, validationSummary,
                         monthSummaryList, feeErrorList, payErrorList);
 
-                emailService.setFromEmail(mailInfo.getEmailFrom());
-
                 // 给程序维护者发送邮件
-                emailService.setToEmails(mailInfo.getMailToDevloper());
-                emailService.sendBatchNotification(jobName, description, success, emailContent);
+                emailService.sendBatchNotification(mailInfo.getEmailFrom(), mailInfo.getMailToDevloper(),
+                        jobName, description, success, emailContent);
 
                 // 如果用户邮件不为空，则给用户发送邮件
                 if (!mailInfo.getEmailToUser().isEmpty()){
-                    emailService.setToEmails(mailInfo.getEmailToUser());
                     // 给用户发送更简洁的内容
                     String userEmailContent = buildUserEmailContent(success, validationSummary,
                             monthSummaryList, feeErrorList, payErrorList);
-                    emailService.sendBatchNotification(jobName, description, success, userEmailContent);
+                    emailService.sendBatchNotification(mailInfo.getEmailFrom(), mailInfo.getEmailToUser(),
+                            jobName, description, success, userEmailContent);
                 }
 
                 logger.info("邮件通知发送完成 - jobName: {}, success: {}", jobName, success);
