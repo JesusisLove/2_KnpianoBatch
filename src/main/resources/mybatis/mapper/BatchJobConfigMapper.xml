@@ -12,6 +12,8 @@
         <result property="cronDescription" column="cron_description" />
         <result property="targetDescription" column="target_description" />
         <result property="enabled" column="batch_enabled" />
+        <result property="newYearWeekSchedule" column="new_year_week_schedule" />
+        <result property="secondWeekSchedule" column="second_week_schedule" />
     </resultMap>
 
     <!-- 加载Job配置信息 -->
@@ -33,7 +35,9 @@
             cron_expression,
             cron_description,
             target_description,
-            batch_enabled
+            batch_enabled,
+            new_year_week_schedule,
+            second_week_schedule
         ) VALUES (
             #{jobId},
             #{beanName},
@@ -41,7 +45,9 @@
             #{cronExpression},
             #{cronDescription},
             #{targetDescription},
-            #{enabled}
+            #{enabled},
+            #{newYearWeekSchedule},
+            #{secondWeekSchedule}
         )
     </insert>
 
@@ -65,8 +71,10 @@
                 target_description = #{targetDescription},
             </if>
             <if test="enabled != null">
-                batch_enabled = #{enabled}
+                batch_enabled = #{enabled},
             </if>
+            new_year_week_schedule = #{newYearWeekSchedule},
+            second_week_schedule = #{secondWeekSchedule}
         </set>
         WHERE job_id = #{jobId}
     </update>

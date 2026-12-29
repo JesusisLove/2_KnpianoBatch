@@ -21,7 +21,9 @@ import org.springframework.web.bind.annotation.ResponseBody;
 import com.liu.knbatch.config.BatchJobInfo;
 import com.liu.knbatch.config.BatchJobRegistry;
 import com.liu.knbatch.dao.BatchJobConfigDao;
+import com.liu.knbatch.util.YearEndWeek;
 
+import java.time.DayOfWeek;
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
@@ -84,7 +86,25 @@ public class BatchJobConfigController {
     public String toJobEdit(@PathVariable("jobId") String jobId, Model model) {
         BatchJobInfo batchJobInfo = batchJobConfigDao.findByJobId(jobId);
         model.addAttribute("selectedJob", batchJobInfo);
+        setYearEndWeekRange(model, jobId);
         return "batch_job_info";
+    }
+
+    // 自动排课（KNDB4010）的编辑画面，显示最近一次年末年初两个周的日期
+    private void setYearEndWeekRange(Model model, String jobId) {
+        if (!"KNDB4010".equals(jobId)) {
+            return;
+        }
+        LocalDate today = LocalDate.now();
+        int year = today.getYear();
+        // 今年的新年第二周已经过完，就显示下一年的
+        if (today.isAfter(YearEndWeek.newYearMonday(year).plusDays(13))) {
+            year++;
+        }
+        LocalDate newYearMonday = YearEndWeek.newYearMonday(year);
+        LocalDate dec31Monday = LocalDate.of(year - 1, 12, 31).with(DayOfWeek.MONDAY);
+        model.addAttribute("newYearWeekRange", dec31Monday + "～" + newYearMonday.plusDays(6));
+        model.addAttribute("secondWeekRange", newYearMonday.plusDays(7) + "～" + newYearMonday.plusDays(13));
     }
 
     // 保存Job信息
@@ -93,6 +113,7 @@ public class BatchJobConfigController {
         // 画面数据有效性校验
         if (validateHasError(model, batchJobInfo)) {
             model.addAttribute("selectedJob", batchJobInfo);
+            setYearEndWeekRange(model, batchJobInfo.getJobId());
             return "batch_job_info";
         }
 
@@ -160,6 +181,10 @@ public class BatchJobConfigController {
             // 画面上用警告样式显示；没有警告的作业不受影响
             if (jobExecution.getExecutionContext().containsKey("warningMessage")) {
                 result.put("warning", jobExecution.getExecutionContext().getString("warningMessage"));
+                // 作业指定了标题时（如 KNDB4010 停课没有排课），用它代替「执行完成」，避免误会
+                if (jobExecution.getExecutionContext().containsKey("warningTitle")) {
+                    result.put("message", jobExecution.getExecutionContext().getString("warningTitle"));
+                }
             }
             return ResponseEntity.ok(result);
 

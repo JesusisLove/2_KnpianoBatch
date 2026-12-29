@@ -11,7 +11,6 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.time.temporal.WeekFields;
-import java.util.Locale;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -159,7 +158,8 @@ public class KNDB4000Tasklet implements Tasklet {
      */
     private int insertWeeksForYear(int year, StringBuilder logContent) {
         LocalDate date = LocalDate.of(year, 1, 1);
-        WeekFields weekFields = WeekFields.of(Locale.getDefault());
+        // 自动排课用 MySQL 的 WEEKOFYEAR 查周次，它是 ISO 编号，所以这里也必须用 ISO 编号，否则查不到周次
+        WeekFields weekFields = WeekFields.ISO;
         int cnt = 0;
         
         addLog(logContent, "开始为 " + year + " 年生成周次表...");

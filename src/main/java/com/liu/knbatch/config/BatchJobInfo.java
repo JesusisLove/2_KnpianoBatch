@@ -16,6 +16,8 @@ public class BatchJobInfo {
     private String cronDescription; // 定时表达式描述（可选）
     private String targetDescription; // 处理目标描述（可选）
     private boolean enabled;        // 是否启用
+    private boolean newYearWeekSchedule; // 跨年那一周是否自动排课（只有KNDB4010使用）
+    private boolean secondWeekSchedule;  // 新年第二周是否自动排课（只有KNDB4010使用）
     
     public BatchJobInfo() {}
     
@@ -91,6 +93,22 @@ public class BatchJobInfo {
         this.enabled = enabled;
     }
     
+    public boolean isNewYearWeekSchedule() {
+        return newYearWeekSchedule;
+    }
+    
+    public void setNewYearWeekSchedule(boolean newYearWeekSchedule) {
+        this.newYearWeekSchedule = newYearWeekSchedule;
+    }
+    
+    public boolean isSecondWeekSchedule() {
+        return secondWeekSchedule;
+    }
+    
+    public void setSecondWeekSchedule(boolean secondWeekSchedule) {
+        this.secondWeekSchedule = secondWeekSchedule;
+    }
+    
     @Override
     public String toString() {
         return "BatchJobInfo{" +
@@ -101,6 +119,8 @@ public class BatchJobInfo {
                 ", cronDescription='" + cronDescription + '\'' +
                 ", targetDescription='" + targetDescription + '\'' +
                 ", enabled=" + enabled +
+                ", newYearWeekSchedule=" + newYearWeekSchedule +
+                ", secondWeekSchedule=" + secondWeekSchedule +
                 '}';
     }
 }

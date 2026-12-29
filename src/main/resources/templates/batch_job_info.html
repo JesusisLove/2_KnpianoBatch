@@ -205,6 +205,20 @@
                             </select>
                         </div>
                         
+                        <div class="form-group" th:if="${selectedJob != null and selectedJob.jobId == 'KNDB4010'}">
+                            <label>年末年初排课设置（打勾＝排课，不打勾＝停课）</label>
+                            <div>
+                                <input type="checkbox" id="newYearWeekSchedule" name="newYearWeekSchedule" value="true"
+                                    th:checked="${selectedJob.newYearWeekSchedule}">
+                                <label for="newYearWeekSchedule" style="display: inline;" th:text="'跨年那一周排课（' + ${newYearWeekRange} + '）'"></label>
+                            </div>
+                            <div>
+                                <input type="checkbox" id="secondWeekSchedule" name="secondWeekSchedule" value="true"
+                                    th:checked="${selectedJob.secondWeekSchedule}">
+                                <label for="secondWeekSchedule" style="display: inline;" th:text="'新年第二周排课（' + ${secondWeekRange} + '）'"></label>
+                            </div>
+                        </div>
+                        
                         <div class="form-group text-center">
                             <button type="submit" class="btn btn-primary">保存</button>
                             <a class="btn btn-secondary" th:href="@{/batch/job}">取消</a>

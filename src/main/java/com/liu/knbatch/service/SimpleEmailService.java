@@ -55,6 +55,15 @@ public class SimpleEmailService {
      */
     public void sendBatchNotification(String jobName, String jobDiscription, boolean success, String logContent,
             String warning) {
+        sendBatchNotification(jobName, jobDiscription, success, logContent, warning, null);
+    }
+
+    /**
+     * 指定执行状态的批处理通知：statusText 不为空时，标题和正文的执行状态用它代替「成功／失败」
+     * （如 KNDB4010 停课没有排课。作业本身仍算成功）
+     */
+    public void sendBatchNotification(String jobName, String jobDiscription, boolean success, String logContent,
+            String warning, String statusText) {
         try {
             // 检查必要配置
             if (fromEmail == null || fromEmail.trim().isEmpty() || 
@@ -84,14 +93,14 @@ public class SimpleEmailService {
             
             // 设置邮件主题
             // [2026-01-19] 测试环境邮件件名追加环境标识
-            String status = success ? "成功" : "失败";
+            String status = statusText != null ? statusText : (success ? "执行成功" : "执行失败");
             String subject;
             if (isProductionEnvironment()) {
                 // 本番环境：そのまま
-                subject = String.format("[KNBatch] %s 执行%s", jobName, status);
+                subject = String.format("[KNBatch] %s %s", jobName, status);
             } else {
                 // 测试环境：追加环境标识
-                subject = String.format("[KNBatch-%s] %s 执行%s", deployEnvironment, jobName, status);
+                subject = String.format("[KNBatch-%s] %s %s", deployEnvironment, jobName, status);
             }
             if (warning != null) {
                 subject += " 【警告】" + warning;
@@ -99,7 +108,7 @@ public class SimpleEmailService {
             message.setSubject(subject);
             
             // 设置邮件正文（直接包含日志内容）
-            String emailContent = buildEmailContent(jobName, jobDiscription, success, logContent, warning);
+            String emailContent = buildEmailContent(jobName, jobDiscription, success, logContent, warning, statusText);
             message.setText(emailContent);
             
             // 发送邮件
@@ -116,7 +125,7 @@ public class SimpleEmailService {
      * 构建邮件正文内容
      */
     private String buildEmailContent(String jobName, String jobDiscription, boolean success, String logContent,
-            String warning) {
+            String warning, String statusText) {
         StringBuilder content = new StringBuilder();
         
         // 邮件头部信息
@@ -130,7 +139,7 @@ public class SimpleEmailService {
         
         // 基本信息
         content.append("任务名称: ").append(jobName).append(" " + jobDiscription).append("\n");
-        content.append("执行状态: ").append(success ? "成功" : "失败").append("\n");
+        content.append("执行状态: ").append(statusText != null ? statusText : (success ? "成功" : "失败")).append("\n");
         content.append("执行时间: ").append(LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss EEEE"))).append("\n");
 
         // content.append("系统环境: 生产环境\n\n");

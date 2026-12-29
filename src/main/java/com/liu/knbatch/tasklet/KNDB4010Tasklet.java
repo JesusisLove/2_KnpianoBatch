@@ -1,20 +1,25 @@
 package com.liu.knbatch.tasklet;
 
+import com.liu.knbatch.config.BatchJobInfo;
 import com.liu.knbatch.config.BatchMailInfo;
+import com.liu.knbatch.dao.BatchJobConfigDao;
 import com.liu.knbatch.dao.BatchMailConfigDao;
 import com.liu.knbatch.dao.KNDB4010Dao;
 import com.liu.knbatch.entity.KNDB4010Entity;
 import com.liu.knbatch.service.SimpleEmailService;
+import com.liu.knbatch.util.YearEndWeek;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.batch.core.StepContribution;
 import org.springframework.batch.core.scope.context.ChunkContext;
 import org.springframework.batch.core.step.tasklet.Tasklet;
+import org.springframework.batch.item.ExecutionContext;
 import org.springframework.batch.repeat.RepeatStatus;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
+import java.time.DayOfWeek;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
@@ -23,9 +28,10 @@ import java.time.format.DateTimeFormatter;
  * KNDB4010 次周自动排课正 业务处理任务
  * 概要：观妮通常在每周日的晚上对下一周的课程进行一周排课，此Batch处理就是替代她执行一周排课
  * 业务逻辑：
- * 1. 获取自动排课更新记录
- * 2. 如果对象周已经排课了，则停止处理
- * 3. 如果对象周尚未排课，则执行对象周自动排课操作
+ * 1. 如果对象周是年末年初停课的周，则停止处理（停不停课由作业编辑画面的两个勾选框决定）
+ * 2. 获取自动排课更新记录
+ * 3. 如果对象周已经排课了，则停止处理
+ * 4. 如果对象周尚未排课，则执行对象周自动排课操作
  * 
  * @author Liu
  * @version 1.0.0
@@ -35,6 +41,8 @@ public class KNDB4010Tasklet implements Tasklet {
     
     private static final Logger logger = LoggerFactory.getLogger(KNDB4010Tasklet.class);
     private String jobId = "KNDB4010";
+    // 停课时的执行状态（邮件标题和正文里代替「成功」）
+    private static final String HOLIDAY_STATUS = "停课（年末年初不排课）";
     private String startWeekDate;
     private String endWeekDate;
 
@@ -43,6 +51,8 @@ public class KNDB4010Tasklet implements Tasklet {
     private KNDB4010Dao kndb4010Dao;
     @Autowired
     private BatchMailConfigDao mailDao;
+    @Autowired
+    private BatchJobConfigDao batchJobConfigDao;
 
     @Autowired(required = false)
     private SimpleEmailService emailService;
@@ -56,6 +66,7 @@ public class KNDB4010Tasklet implements Tasklet {
         int processedCount = 0;
         int updatedCount = 0;
         StringBuilder logContent = new StringBuilder();
+        String holidayMessage = null; // 停课时发给老师的邮件内容，不停课时为null
         
         addLog(logContent, "========== " + batchName + " 批处理开始执行 ==========");
         logger.info("========== {} 批处理开始执行 ==========", batchName);
@@ -82,6 +93,32 @@ public class KNDB4010Tasklet implements Tasklet {
             addLog(logContent, "批处理参数 - 基准日期: " + baseDate + ", 执行模式: " + jobMode);
             logger.info("批处理参数 - 基准日期: {}, 执行模式: {}", baseDate, jobMode);
             
+            // 年末年初停课判断。必须放在查询周次表之前：12月31日是星期日时，新年的周次表还没有生成，先查询会失败
+            BatchJobInfo config = batchJobConfigDao.findByJobId(jobId);
+            boolean holiday = (YearEndWeek.isNewYearWeek(nextDate) && !config.isNewYearWeekSchedule())
+                    || (YearEndWeek.isSecondWeek(nextDate) && !config.isSecondWeekSchedule());
+            if (holiday) {
+                LocalDate monday = nextDate.with(DayOfWeek.MONDAY);
+                holidayMessage = monday + "～" + monday.plusDays(6)
+                        + " 是年末年初停课期间，本次没有自动排课。需要上课的学生，请手动排课。";
+                // 停课时邮件的执行日志只写这一句，不写处理条数等内容
+                logContent.setLength(0);
+                logContent.append(holidayMessage);
+                logger.info(holidayMessage);
+
+                // 交给手动执行画面，用黄色警告显示（和 KNDB3010 的警告相同的方法）
+                String weekName = YearEndWeek.isNewYearWeek(nextDate) ? "跨年那一周" : "新年第二周";
+                ExecutionContext jobContext = chunkContext.getStepContext().getStepExecution().getJobExecution()
+                        .getExecutionContext();
+                jobContext.putString("warningTitle", jobId + " 没有排课（原因：该周停课）");
+                jobContext.putString("warningMessage", monday + "～" + monday.plusDays(6)
+                                + " 是" + weekName + "，现在设置为停课。如果要排课，请打开 KNDB4010 的编辑画面，勾选「"
+                                + weekName + "排课」，保存后再执行一次。");
+
+                success = true;
+                return RepeatStatus.FINISHED;
+            }
+
             // 步骤1: 获取排课钢琴错误级别的课程记录
             addLog(logContent, "步骤1: 查看该日期所在的星期的排课状态信息...");
             logger.info("步骤1: 查看该日期所在的星期的排课状态信息...");
@@ -143,7 +180,7 @@ public class KNDB4010Tasklet implements Tasklet {
             throw e;
         } finally {
             // 发送邮件通知
-            sendEmailNotification(batchName, description, success, logContent.toString());
+            sendEmailNotification(batchName, description, success, logContent.toString(), holidayMessage);
         }
 
         return RepeatStatus.FINISHED;
@@ -192,11 +229,15 @@ public class KNDB4010Tasklet implements Tasklet {
     
     /**
      * 发送邮件通知
+     *
+     * @param holidayMessage 停课时发给老师的邮件内容，不停课时为null
      */
-    private void sendEmailNotification(String jobName, String description, boolean success, String logContent) {
+    private void sendEmailNotification(String jobName, String description, boolean success, String logContent, String holidayMessage) {
 
         // 从数据库邮件管理表提取邮件管理信息
         BatchMailInfo mailInfo = mailDao.selectMailInfo(jobId);
+        // 停课时指定执行状态，平时为null（显示成功或失败）
+        String statusText = holidayMessage != null ? HOLIDAY_STATUS : null;
 
         try {
             if (emailService != null) {
@@ -204,16 +245,21 @@ public class KNDB4010Tasklet implements Tasklet {
                 emailService.setFromEmail(mailInfo.getEmailFrom());
                 emailService.setToEmails(mailInfo.getMailToDevloper());
 
-                emailService.sendBatchNotification(jobName, description, success, logContent);
+                emailService.sendBatchNotification(jobName, description, success, logContent, null, statusText);
 
                 // 如果用户邮件不为空，则给用户发送邮件
                 if (!mailInfo.getEmailToUser().isEmpty()){
                     emailService.setFromEmail(mailInfo.getEmailFrom());
                     emailService.setToEmails(mailInfo.getEmailToUser());
-                    String mailContent = mailInfo.getMailContentForUser();
-                    mailContent = mailContent.replace("FROMDATE", this.startWeekDate)
-                        .replace("TODATE", this.endWeekDate);
-                    emailService.sendBatchNotification(jobName, description, success, mailContent);
+                    String mailContent;
+                    if (holidayMessage != null) {
+                        mailContent = holidayMessage;
+                    } else {
+                        mailContent = mailInfo.getMailContentForUser();
+                        mailContent = mailContent.replace("FROMDATE", this.startWeekDate)
+                            .replace("TODATE", this.endWeekDate);
+                    }
+                    emailService.sendBatchNotification(jobName, description, success, mailContent, null, statusText);
                 }
 
                 logger.info("邮件通知发送完成 - jobName: {}, success: {}", jobName, success);
