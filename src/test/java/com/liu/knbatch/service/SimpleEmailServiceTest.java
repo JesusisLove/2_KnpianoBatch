@@ -1,5 +1,6 @@
 package com.liu.knbatch.service;
 
+import com.liu.knbatch.config.DeployEnvironment;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
@@ -16,6 +17,28 @@ import static org.mockito.Mockito.*;
  */
 class SimpleEmailServiceTest {
 
+    @ParameterizedTest(name = "{0} → {1}")
+    @DisplayName("生产环境以外，标题里写环境名")
+    @CsvSource({
+            "production, [KNBatch] JOB 执行成功",
+            "'测试环境 ', [KNBatch-测试环境] JOB 执行成功"
+    })
+    void environment(String environment, String subject) {
+        JavaMailSender mailSender = mock(JavaMailSender.class);
+        SimpleEmailService service = new SimpleEmailService();
+        ReflectionTestUtils.setField(service, "mailSender", mailSender);
+        ReflectionTestUtils.setField(service, "sendOnSuccess", true);
+        ReflectionTestUtils.setField(service, "deployEnvironment", new DeployEnvironment(environment));
+        service.setFromEmail("from@example.com");
+        service.setToEmails("to@example.com");
+
+        service.sendBatchNotification("JOB", "说明", true, "日志");
+
+        ArgumentCaptor<SimpleMailMessage> mail = ArgumentCaptor.forClass(SimpleMailMessage.class);
+        verify(mailSender).send(mail.capture());
+        assertEquals(subject, mail.getValue().getSubject());
+    }
+
     @ParameterizedTest(name = "success={0} statusText={1} → {2}")
     @DisplayName("没有指定状态时显示成功或失败，指定时用指定的状态")
     @CsvSource(nullValues = "null", value = {
@@ -29,7 +52,7 @@ class SimpleEmailServiceTest {
         ReflectionTestUtils.setField(service, "mailSender", mailSender);
         ReflectionTestUtils.setField(service, "sendOnSuccess", true);
         ReflectionTestUtils.setField(service, "sendOnFailure", true);
-        ReflectionTestUtils.setField(service, "deployEnvironment", "生产环境");
+        ReflectionTestUtils.setField(service, "deployEnvironment", new DeployEnvironment("生产环境"));
         service.setFromEmail("from@example.com");
         service.setToEmails("to@example.com");
 

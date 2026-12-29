@@ -1,5 +1,6 @@
 package com.liu.knbatch.service;
 
+import com.liu.knbatch.config.DeployEnvironment;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -40,8 +41,8 @@ public class SimpleEmailService {
     @Value("${knbatch.email.send-on-failure:true}")
     private boolean sendOnFailure;
 
-    @Value("${knbatch.deploy.enviroment}")
-    private String deployEnvironment;
+    @Autowired
+    private DeployEnvironment deployEnvironment;
 
     /**
      * 发送批处理执行结果邮件（日志内容直接在邮件正文中）
@@ -95,12 +96,12 @@ public class SimpleEmailService {
             // [2026-01-19] 测试环境邮件件名追加环境标识
             String status = statusText != null ? statusText : (success ? "执行成功" : "执行失败");
             String subject;
-            if (isProductionEnvironment()) {
+            if (deployEnvironment.isProduction()) {
                 // 本番环境：そのまま
                 subject = String.format("[KNBatch] %s %s", jobName, status);
             } else {
                 // 测试环境：追加环境标识
-                subject = String.format("[KNBatch-%s] %s %s", deployEnvironment, jobName, status);
+                subject = String.format("[KNBatch-%s] %s %s", deployEnvironment.getName(), jobName, status);
             }
             if (warning != null) {
                 subject += " 【警告】" + warning;
@@ -169,19 +170,5 @@ public class SimpleEmailService {
      */
     private boolean shouldSendEmail(boolean success) {
         return (success && sendOnSuccess) || (!success && sendOnFailure);
-    }
-
-    /**
-     * [2026-01-19] 判断是生产环境，测试环境，开发环境等
-     * 用于决定邮件件名是否追加环境标识
-     */
-    private boolean isProductionEnvironment() {
-        if (deployEnvironment == null) {
-            return false;
-        }
-        String env = deployEnvironment.toLowerCase().trim();
-        return "production".equals(env) ||
-               "生产环境".equals(deployEnvironment) ||
-               "prod".equals(env);
     }
 }
