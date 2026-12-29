@@ -24,9 +24,13 @@ import org.springframework.mail.javamail.JavaMailSender;
 import org.springframework.test.util.ReflectionTestUtils;
 
 import java.lang.reflect.Method;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
 import java.util.*;
 import java.util.concurrent.*;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.Collectors;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -118,18 +122,20 @@ class MailMixupTest {
     @Test
     @DisplayName("KNDB1010 同时执行两次，邮件里各写各的学生")
     void kndb1010Twice() throws Exception {
-        Tasklet tasklet = kndb1010();
-        runTogether(tasklet, "20260101", "20260201");
-        assertEquals(Set.of("学生2026-01", "学生2026-02"), studentsInTeacherMails());
+        Tasklet tasklet = kndb1010(new AtomicBoolean(false));
+        runTogether(tasklet, today(), today());
+        assertEquals(Set.of("学生0000-01", "学生0000-02"), studentsInTeacherMails());
     }
 
     @Test
     @DisplayName("KNDB1010 这次执行失败时，邮件里不出现上次执行的学生")
     void kndb1010FailsAfterSuccess() throws Exception {
-        Tasklet tasklet = kndb1010();
-        tasklet.execute(mock(org.springframework.batch.core.StepContribution.class), context("20260101"));
+        AtomicBoolean fail = new AtomicBoolean(false);
+        Tasklet tasklet = kndb1010(fail);
+        tasklet.execute(mock(org.springframework.batch.core.StepContribution.class), context(today()));
         sent.clear();
-        assertThrows(IllegalStateException.class, () -> tasklet.execute(null, context("20260301")));
+        fail.set(true);
+        assertThrows(IllegalStateException.class, () -> tasklet.execute(null, context(today())));
         assertEquals(Set.of(), studentsInTeacherMails());
     }
 
@@ -188,7 +194,8 @@ class MailMixupTest {
         String jobId = tasklet.getClass().getSimpleName().substring(0, 8);
         Object[] args = Arrays.stream(method.getParameterTypes())
                 .map(type -> type == String.class ? jobId : type == boolean.class ? (Object) true
-                        : type == int.class ? (Object) 0 : null)
+                        : type == int.class ? (Object) 0
+                        : type == List.class ? (Object) List.of() : null)
                 .toArray();
         method.invoke(tasklet, args);
     }
@@ -215,18 +222,28 @@ class MailMixupTest {
         return context;
     }
 
-    /** 每个月有一个级别错误的学生，名字是「学生＋年月」。2026年3月查询时出错 */
-    private Tasklet kndb1010() {
+    /** KNDB1010 只处理当前月，所以基准日期用今天 */
+    private String today() {
+        return LocalDate.now().format(DateTimeFormatter.BASIC_ISO_DATE);
+    }
+
+    /** 每次执行查到一个级别错误的学生，名字是「学生0000-第几次执行」；改完以后再查是 0 件。fail 为 true 时查询出错 */
+    private Tasklet kndb1010(AtomicBoolean fail) {
+        AtomicInteger runs = new AtomicInteger();
+        ThreadLocal<Boolean> fixed = ThreadLocal.withInitial(() -> false);
         KNDB1010Dao dao = mock(KNDB1010Dao.class, withSettings().stubOnly());
-        when(dao.selectIncorrectPianoLevelLessons(anyString())).thenAnswer(call -> {
-            if ("2026-03".equals(call.getArgument(0))) {
+        when(dao.getLessonListToFix(anyString())).thenAnswer(call -> {
+            if (fail.get()) {
                 throw new IllegalStateException("数据库连接不上");
             }
+            if (fixed.get()) {
+                return List.of();
+            }
+            fixed.set(true);
             KNDB1010Entity lesson = new KNDB1010Entity();
-            lesson.setStuName("学生" + call.getArgument(0));
+            lesson.setStuName(String.format("学生0000-%02d", runs.incrementAndGet()));
             return List.of(lesson);
         });
-        when(dao.updateIncorrectPianoLevelLessons(anyString())).thenReturn(1);
         Tasklet tasklet = inject(new KNDB1010Tasklet());
         ReflectionTestUtils.setField(tasklet, "kndb1010Dao", dao);
         return tasklet;

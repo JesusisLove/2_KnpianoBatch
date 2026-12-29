@@ -12,8 +12,14 @@ public class KNDB1010Entity {
     private String stuName;
     private String subjectId;       // 科目ID
     private String subjectName;
-    private String subjectSubId;    // 科目子ID（级别）
-    private String subjectSubName;
+    private String subjectSubId;    // 旧级别ID（课程表里的）
+    private String subjectSubName;  // 旧级别名称
+    private String newSubjectSubId;    // 新级别ID（档案里最新的）
+    private String newSubjectSubName;  // 新级别名称
+    private int lessonType;         // 课程类型：0 课结算、1 月计划、2 月加课
+    private String lsnFeeId;        // 课费编号，没有课费时为 null
+    private double lsnFee;          // 旧课费
+    private double newLsnFee;       // 新课费
     private String schedualDate;    // 排课日期
     private String lessonId;        // 课程ID
     // private String teacherId;       // 教师ID
@@ -93,6 +99,54 @@ public class KNDB1010Entity {
     
     public void setLessonId(String lessonId) {
         this.lessonId = lessonId;
+    }
+    
+    public String getNewSubjectSubId() {
+        return newSubjectSubId;
+    }
+    
+    public void setNewSubjectSubId(String newSubjectSubId) {
+        this.newSubjectSubId = newSubjectSubId;
+    }
+    
+    public String getNewSubjectSubName() {
+        return newSubjectSubName;
+    }
+    
+    public void setNewSubjectSubName(String newSubjectSubName) {
+        this.newSubjectSubName = newSubjectSubName;
+    }
+    
+    public int getLessonType() {
+        return lessonType;
+    }
+    
+    public void setLessonType(int lessonType) {
+        this.lessonType = lessonType;
+    }
+    
+    public String getLsnFeeId() {
+        return lsnFeeId;
+    }
+    
+    public void setLsnFeeId(String lsnFeeId) {
+        this.lsnFeeId = lsnFeeId;
+    }
+    
+    public double getLsnFee() {
+        return lsnFee;
+    }
+    
+    public void setLsnFee(double lsnFee) {
+        this.lsnFee = lsnFee;
+    }
+    
+    public double getNewLsnFee() {
+        return newLsnFee;
+    }
+    
+    public void setNewLsnFee(double newLsnFee) {
+        this.newLsnFee = newLsnFee;
     }
     
     // public String getTeacherId() {

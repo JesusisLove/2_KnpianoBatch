@@ -14,28 +14,20 @@ import java.util.List;
  */
 @Mapper
 public interface KNDB1010Dao {
-    
+
     /**
-     * 获取排课钢琴错误级别的课程记录
-     * 
-     * @param targetMonth 目标月份 (格式: yyyy-MM)
-     * @return 错误级别的课程记录列表
+     * 查找修正对象：级别和学生最新档案不一致、还没有付钱的课
+     *
+     * @param targetMonth 目标月份 (格式: yyyy-MM)，只能是当前月
      */
-    List<KNDB1010Entity> selectIncorrectPianoLevelLessons(@Param("targetMonth") String targetMonth);
-    
-    /**
-     * 给错误的钢琴级别课程进行数据矫正（更新操作）
-     * 
-     * @param targetMonth 目标月份 (格式: yyyy-MM)
-     * @return 更新的记录数
-     */
-    int updateIncorrectPianoLevelLessons(@Param("targetMonth") String targetMonth);
-    
-    /**
-     * 验证矫正结果 - 检查是否还有错误的级别课程
-     * 
-     * @param targetMonth 目标月份 (格式: yyyy-MM)
-     * @return 剩余错误记录数
-     */
-    int countIncorrectPianoLevelLessons(@Param("targetMonth") String targetMonth);
+    List<KNDB1010Entity> getLessonListToFix(@Param("targetMonth") String targetMonth);
+
+    /** 更新课程表的级别 */
+    int updateLessonSubjectSubId(@Param("lessonId") String lessonId,
+                                 @Param("newSubjectSubId") String newSubjectSubId);
+
+    /** 更新课费表的课费 */
+    int updateLsnFee(@Param("lsnFeeId") String lsnFeeId,
+                     @Param("lessonId") String lessonId,
+                     @Param("newFee") double newFee);
 }

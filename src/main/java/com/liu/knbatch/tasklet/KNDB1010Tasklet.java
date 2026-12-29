@@ -14,7 +14,9 @@ import org.springframework.batch.core.step.tasklet.Tasklet;
 import org.springframework.batch.repeat.RepeatStatus;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.annotation.Transactional;
 
+import java.text.DecimalFormat;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
@@ -24,11 +26,14 @@ import java.util.List;
 /**
  * KNDB1010 钢琴课程级别矫正 业务处理任务
  * 
- * 业务逻辑：
- * 1. 获取排课钢琴错误级别的课程记录
- * 2. 如果记录数为0，则停止处理
- * 3. 如果记录数大于0，则执行数据矫正操作
- * 4. 验证矫正结果
+ * 每天检查当前月所有学生的课，课程表的级别和学生档案里最新的级别不一致时改正：
+ * 1. 只处理当前月。对照的是「最新的级别」，用在过去的月份会把升级以前的课改错（过去的月份用 KNDB2040）
+ * 2. 还没签到（没有课费）的课，只改级别
+ * 3. 已经签到（产生了课费）、还没付钱的课，级别和课费一起改。月计划课的课费是 0 时（当月第 5 节），课费保持 0
+ * 4. 已经付了钱的课（包括预支付），级别和课费都不改
+ * 5. 档案表只用来对照，不更新
+ * 更新课程表和课费表在同一事务内执行，中途失败时全部恢复。
+ * 有数据被修改时才给老师发邮件；程序维护者在有修改或者执行失败时收到邮件。
  * 
  * @author Liu
  * @version 1.0.0
@@ -39,6 +44,9 @@ public class KNDB1010Tasklet implements Tasklet {
     private static final Logger logger = LoggerFactory.getLogger(KNDB1010Tasklet.class);
     private static final DateTimeFormatter DATE_FORMATTER = DateTimeFormatter.ofPattern("yyyyMMdd");
     private static final DateTimeFormatter MONTH_FORMATTER = DateTimeFormatter.ofPattern("yyyy-MM");
+
+    /** 课程类型：月计划课 */
+    private static final int LESSON_TYPE_MONTHLY_SCHEDUAL = 1;
 
     private String jobId = "KNDB1010";
     
@@ -51,125 +59,120 @@ public class KNDB1010Tasklet implements Tasklet {
     private SimpleEmailService emailService;
 
     @Override
+    @Transactional
     public RepeatStatus execute(StepContribution contribution, ChunkContext chunkContext) throws Exception {
         long startTime = System.currentTimeMillis();
         String batchName = "KNDB1010";
         String description = "钢琴课程级别矫正";
-        boolean success = false; 
-        int incorrectCount = 0;
+
+        // 获取作业参数
+        String baseDate = (String) chunkContext.getStepContext()
+                .getJobParameters().get("baseDate");
+        String jobMode = (String) chunkContext.getStepContext()
+                .getJobParameters().get("jobMode");
+
+        // 只处理当前月。在 try 之前抛出，所以不更新数据，也不发邮件
+        String targetMonth = LocalDate.parse(baseDate, DATE_FORMATTER).format(MONTH_FORMATTER);
+        String currentMonth = LocalDate.now().format(MONTH_FORMATTER);
+        if (!targetMonth.equals(currentMonth)) {
+            throw new IllegalArgumentException("KNDB1010 只处理当前月（" + currentMonth
+                    + "），没有执行。过去的月份请用 KNDB2040 手动执行");
+        }
+
+        boolean success = false;
         int updatedCount = 0;
-        List<KNDB1010Entity> incorrectLessons = new ArrayList<>();
+        List<KNDB1010Entity> lessons = new ArrayList<>();
         StringBuilder logContent = new StringBuilder();
-        
+
         addLog(logContent, "========== " + batchName + " 批处理开始执行 ==========");
         logger.info("========== {} 批处理开始执行 ==========", batchName);
-        
+
         try {
-            // 获取作业参数
-            String baseDate = (String) chunkContext.getStepContext()
-                    .getJobParameters().get("baseDate");
-            String jobMode = (String) chunkContext.getStepContext()
-                    .getJobParameters().get("jobMode");
-            
             addLog(logContent, "批处理参数 - 基准日期: " + baseDate + ", 执行模式: " + jobMode);
             logger.info("批处理参数 - 基准日期: {}, 执行模式: {}", baseDate, jobMode);
-            
-            // 转换日期格式 yyyyMMdd -> yyyy-MM
-            LocalDate date = LocalDate.parse(baseDate, DATE_FORMATTER);
-            String targetMonth = date.format(MONTH_FORMATTER);
-            
+
             addLog(logContent, "目标处理月份: " + targetMonth);
             logger.info("目标处理月份: {}", targetMonth);
-            
-            // 步骤1: 获取排课钢琴错误级别的课程记录
-            addLog(logContent, "步骤1: 开始获取排课钢琴错误级别的课程记录...");
-            logger.info("步骤1: 开始获取排课钢琴错误级别的课程记录...");
-            
-            incorrectLessons = kndb1010Dao.selectIncorrectPianoLevelLessons(targetMonth);
-            incorrectCount = incorrectLessons.size();
-            
-            addLog(logContent, "步骤1: 完成 - 发现错误级别课程记录数: " + incorrectCount);
-            logger.info("步骤1: 完成 - 发现错误级别课程记录数: {}", incorrectCount);
-            
-            if (incorrectCount == 0) {
-                addLog(logContent, "未发现错误的钢琴级别课程记录，批处理正常结束");
-                logger.info("未发现错误的钢琴级别课程记录，批处理正常结束");
-                
-                success = true;
-                logExecutionResult(batchName, "SUCCESS", 0, 0, startTime, logContent);
-                return RepeatStatus.FINISHED;
-            }
-            
-            // 记录错误课程的详细信息
-            addLog(logContent, "错误课程记录详情:");
-            for (int i = 0; i < Math.min(incorrectLessons.size(), 5); i++) { // 邮件中最多显示5条
-                KNDB1010Entity lesson = incorrectLessons.get(i);
-                String detailInfo = String.format("  - 学生ID: %s, 科目ID: %s, 当前级别: %s, 排课日期: %s", 
-                        lesson.getStuId(), lesson.getSubjectId(), 
-                        lesson.getSubjectSubId(), lesson.getSchedualDate());
+
+            // 步骤1: 查找修正对象（已经付了钱的课不包括在内）
+            lessons = kndb1010Dao.getLessonListToFix(targetMonth);
+            addLog(logContent, "步骤1: 级别和档案不一致的课: " + lessons.size() + " 节");
+            logger.info("步骤1: 级别和档案不一致的课: {} 节", lessons.size());
+
+            // 步骤2: 更新课程表的级别；已经产生课费的课，课费一起更新
+            for (KNDB1010Entity lesson : lessons) {
+                kndb1010Dao.updateLessonSubjectSubId(lesson.getLessonId(), lesson.getNewSubjectSubId());
+                if (needsFeeUpdate(lesson)) {
+                    kndb1010Dao.updateLsnFee(lesson.getLsnFeeId(), lesson.getLessonId(), lesson.getNewLsnFee());
+                }
+                updatedCount++;
+
+                String detailInfo = "  - 课程ID: " + lesson.getLessonId() + ", 学生ID: " + lesson.getStuId()
+                        + ", 排课日期: " + lesson.getSchedualDate()
+                        + ", 级别: " + lesson.getSubjectSubName() + " → " + lesson.getNewSubjectSubName()
+                        + (needsFeeUpdate(lesson) ? ", 课费: " + feeChange(lesson) : "");
                 addLog(logContent, detailInfo);
-                
-                if (logger.isDebugEnabled()) {
-                    logger.debug(detailInfo);
+                logger.info(detailInfo);
+            }
+            addLog(logContent, "步骤2: 修改完成: " + updatedCount + " 节");
+            logger.info("步骤2: 修改完成: {} 节", updatedCount);
+
+            // 验证: 再查一次，应该是 0 件
+            String status = "SUCCESS";
+            if (updatedCount > 0) {
+                int remaining = kndb1010Dao.getLessonListToFix(targetMonth).size();
+                if (remaining == 0) {
+                    addLog(logContent, "验证: 成功 - 没有剩余的修正对象");
+                    logger.info("验证: 成功 - 没有剩余的修正对象");
+                } else {
+                    status = "WARNING";
+                    addLog(logContent, "验证: 警告 - 仍有 " + remaining + " 节课的级别没有改正");
+                    logger.warn("验证: 警告 - 仍有 {} 节课的级别没有改正", remaining);
                 }
             }
-            if (incorrectLessons.size() > 5) {
-                addLog(logContent, "  ... 还有 " + (incorrectLessons.size() - 5) + " 条记录");
-                if (logger.isDebugEnabled()) {
-                    logger.debug("  ... 还有 {} 条记录", incorrectLessons.size() - 5);
-                }
-            }
-            
-            // 步骤2: 执行数据矫正操作
-            addLog(logContent, "步骤2: 开始执行钢琴级别课程数据矫正...");
-            logger.info("步骤2: 开始执行钢琴级别课程数据矫正...");
-            
-            updatedCount = kndb1010Dao.updateIncorrectPianoLevelLessons(targetMonth);
-            
-            addLog(logContent, "步骤2: 完成 - 成功矫正课程记录数: " + updatedCount);
-            logger.info("步骤2: 完成 - 成功矫正课程记录数: {}", updatedCount);
-            
-            // 验证矫正结果
-            addLog(logContent, "验证: 开始验证矫正结果...");
-            logger.info("验证: 开始验证矫正结果...");
-            
-            int remainingIncorrectCount = kndb1010Dao.countIncorrectPianoLevelLessons(targetMonth);
-            
-            if (remainingIncorrectCount == 0) {
-                addLog(logContent, "验证: 成功 - 所有错误级别课程已完成矫正");
-                logger.info("验证: 成功 - 所有错误级别课程已完成矫正");
-                
-                success = true;
-                logExecutionResult(batchName, "SUCCESS", incorrectCount, updatedCount, startTime, logContent);
-            } else {
-                addLog(logContent, "验证: 警告 - 仍有 " + remainingIncorrectCount + " 条错误级别课程未能矫正");
-                logger.warn("验证: 警告 - 仍有 {} 条错误级别课程未能矫正", remainingIncorrectCount);
-                
-                success = true; // 虽然有警告，但批处理本身是成功的
-                logExecutionResult(batchName, "WARNING", incorrectCount, updatedCount, startTime, logContent);
-            }
-            
+
+            success = true;
+            logExecutionResult(batchName, status, lessons.size(), updatedCount, startTime, logContent);
+
             // 更新贡献统计
             contribution.incrementReadCount();
             contribution.incrementWriteCount(updatedCount);
-            
+
             return RepeatStatus.FINISHED;
-            
+
         } catch (Exception e) {
             addLog(logContent, "========== " + batchName + " 批处理执行异常 ==========");
             addLog(logContent, "错误信息: " + e.getMessage());
+            addLog(logContent, "这次的修改已经全部恢复");
             logger.error("========== {} 批处理执行异常 ==========", batchName, e);
-            
+
             success = false;
-            logExecutionResult(batchName, "ERROR", incorrectCount, updatedCount, startTime, logContent);
+            logExecutionResult(batchName, "ERROR", lessons.size(), 0, startTime, logContent);
             throw e;
         } finally {
-            // 发送邮件通知
-            sendEmailNotification(batchName, description, success, logContent.toString(),
-                    incorrectCount, updatedCount, incorrectLessons);
+            // 没有修改、也没有失败时，谁都不发
+            if (updatedCount > 0 || !success) {
+                sendEmailNotification(batchName, description, success, logContent.toString(), lessons);
+            }
         }
     }
-    
+
+    /**
+     * 要不要改课费：没有课费的课不改；月计划课的课费是 0 时（当月第 5 节），保持 0
+     */
+    private boolean needsFeeUpdate(KNDB1010Entity lesson) {
+        if (lesson.getLsnFeeId() == null) {
+            return false;
+        }
+        return !(lesson.getLessonType() == LESSON_TYPE_MONTHLY_SCHEDUAL && lesson.getLsnFee() == 0);
+    }
+
+    /** 课费的变化，例：75 → 100 */
+    private String feeChange(KNDB1010Entity lesson) {
+        DecimalFormat format = new DecimalFormat("0.##");
+        return format.format(lesson.getLsnFee()) + " → " + format.format(lesson.getNewLsnFee());
+    }
+
     /**
      * 添加日志条目（带时间戳）
      */
@@ -215,7 +218,7 @@ public class KNDB1010Tasklet implements Tasklet {
      * 发送邮件通知
      */
     private void sendEmailNotification(String jobName, String description, boolean success, String logContent,
-            int incorrectCount, int updatedCount, List<KNDB1010Entity> incorrectLessons) {
+            List<KNDB1010Entity> lessons) {
 
         // 从数据库邮件管理表提取邮件管理信息
         BatchMailInfo mailInfo = mailDao.selectMailInfo(jobId);
@@ -226,33 +229,10 @@ public class KNDB1010Tasklet implements Tasklet {
                 emailService.sendBatchNotification(mailInfo.getEmailFrom(), mailInfo.getMailToDevloper(),
                         jobName, description, success, logContent);
 
-                // 如果用户邮件不为空，则给用户发送邮件
-                if (!mailInfo.getEmailToUser().isEmpty()){
-                    StringBuilder useMailContent = new StringBuilder();
-                    if (incorrectCount == 0) {
-                        useMailContent.append("没有发现学生排课数据异常")
-                                      .append(System.lineSeparator()); // 追加换行符
-                    } else {
-                        useMailContent.append("排课中发现课程级别的错误数是：")
-                                      .append(incorrectCount)
-                                      .append("个")
-                                      .append(System.lineSeparator());
-                        useMailContent.append("详细记录信息如下：").append(System.lineSeparator());
-                        for(KNDB1010Entity kndb1010 : incorrectLessons ) {
-                            useMailContent.append("  ");
-                            useMailContent.append(kndb1010.getStuName());
-                            useMailContent.append(" : 这个月开始的课程级别是：");
-                            useMailContent.append(kndb1010.getSubjectName()).append("-").append(kndb1010.getSubjectSubName());
-                            useMailContent.append(System.lineSeparator()); // 追加换行符                            
-                        }
-                        useMailContent.append("上述学生的课程级别，KNPiano批处理系统已更新").append(System.lineSeparator());
-                        useMailContent.append("更新件数 : ").append(updatedCount).append("个").append(System.lineSeparator());
-                    }
-
-
-
+                // 只有数据真的被修改了才给老师发送。执行失败时数据已经恢复，不发
+                if (success && !mailInfo.getEmailToUser().isEmpty()) {
                     emailService.sendBatchNotification(mailInfo.getEmailFrom(), mailInfo.getEmailToUser(),
-                            jobName, description, success, useMailContent.toString());
+                            jobName, description, success, buildUserMailContent(lessons));
                 }
 
                 logger.info("邮件通知发送完成 - jobName: {}, success: {}", jobName, success);
@@ -263,5 +243,24 @@ public class KNDB1010Tasklet implements Tasklet {
             logger.error("发送邮件通知时出错 - jobName: {}, error: {}", jobName, e.getMessage(), e);
             // 不要因为邮件发送失败而影响批处理任务的状态
         }
+    }
+
+    /**
+     * 老师邮件的内容：每节课写一行，课费也改了的写上课费
+     */
+    private String buildUserMailContent(List<KNDB1010Entity> lessons) {
+        StringBuilder content = new StringBuilder();
+        content.append("下面的课，级别和学生档案不一致，系统已经改正：").append(System.lineSeparator());
+        for (KNDB1010Entity lesson : lessons) {
+            content.append("  ").append(lesson.getStuName()).append("：")
+                   .append(lesson.getSubjectName()).append(" ").append(lesson.getSchedualDate()).append(" 的课，")
+                   .append(lesson.getSubjectSubName()).append(" → ").append(lesson.getNewSubjectSubName());
+            if (needsFeeUpdate(lesson)) {
+                content.append("，课费 ").append(feeChange(lesson));
+            }
+            content.append(System.lineSeparator());
+        }
+        content.append("修改件数：").append(lessons.size()).append(" 节课").append(System.lineSeparator());
+        return content.toString();
     }
 }
