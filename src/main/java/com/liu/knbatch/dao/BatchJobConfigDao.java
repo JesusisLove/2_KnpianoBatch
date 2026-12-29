@@ -2,6 +2,8 @@ package com.liu.knbatch.dao;
 
 import java.util.List;
 
+import org.apache.ibatis.annotations.Param;
+
 import com.liu.knbatch.config.BatchJobInfo;
 
 public interface BatchJobConfigDao {
@@ -16,5 +18,8 @@ public interface BatchJobConfigDao {
 
     // 修改Job配置
     int updateJobInfo(BatchJobInfo jobInfo);
+
+    // 只修改启用状态
+    int updateEnabled(@Param("jobId") String jobId, @Param("enabled") boolean enabled);
 
 }

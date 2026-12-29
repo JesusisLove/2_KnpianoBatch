@@ -288,16 +288,41 @@
         }
 
         /* 状态标签样式 */
+        .btn-toggle-enabled {
+            position: relative;
+            width: 44px;
+            height: 22px;
+            padding: 0;
+            border: none;
+            border-radius: 11px;
+            cursor: pointer;
+            vertical-align: middle;
+            transition: background 0.2s;
+        }
+
+        /* 白色滑块：停用时在左边，启用时在右边 */
+        .btn-toggle-enabled::after {
+            content: '';
+            position: absolute;
+            top: 2px;
+            left: 2px;
+            width: 26px;
+            height: 18px;
+            border-radius: 9px;
+            background: white;
+            transition: left 0.2s;
+        }
+
         .status-enabled {
-            color: #4caf50;
-            font-weight: bold;
-            font-size: 13px;
+            background: #0a6cff;
+        }
+
+        .status-enabled::after {
+            left: 16px;
         }
 
         .status-disabled {
-            color: #f44336;
-            font-weight: bold;
-            font-size: 13px;
+            background: #c8c8c8;
         }
 
         /* 页面底部信息 */
@@ -564,8 +589,10 @@
                                     目标描述
                                 </td>
                                 <td>
-                                    <span th:class="${job.enabled ? 'status-enabled' : 'status-disabled'}" 
-                                          th:text="${job.enabled ? '启用' : '停用'}">状态</span>
+                                    <button type="button"
+                                            th:class="'btn-toggle-enabled ' + ${job.enabled ? 'status-enabled' : 'status-disabled'}"
+                                            th:data-job-id="${job.jobId}"
+                                            th:title="${job.enabled ? '启用' : '停用'}"></button>
                                 </td>
                                 <td>
                                     <a class="btn btn-sm btn-primary" th:href="@{/batch/job/}+${job.jobId}"
@@ -656,6 +683,32 @@
                 }
             });
 
+
+            // 启用状态的开关按钮：保存成功后才改变显示
+            $(document).on('click', '.btn-toggle-enabled', function() {
+                var $btn = $(this);
+                var enabled = !$btn.hasClass('status-enabled');
+
+                $btn.prop('disabled', true);
+                $.post('/batch/job/' + $btn.data('job-id') + '/enabled', { enabled: enabled })
+                    .done(function(resp) {
+                        if (!resp.success) {
+                            alert('保存失败，启用状态没有改变');
+                            return;
+                        }
+                        $btn.toggleClass('status-enabled', enabled)
+                            .toggleClass('status-disabled', !enabled)
+                            .attr('title', enabled ? '启用' : '停用');
+                        // 停用的作业不能手动执行
+                        $btn.closest('tr').find('.btn-run-job').prop('disabled', !enabled);
+                    })
+                    .fail(function() {
+                        alert('保存失败，启用状态没有改变');
+                    })
+                    .always(function() {
+                        $btn.prop('disabled', false);
+                    });
+            });
 
             // 立即执行按钮
             $(document).on('click', '.btn-run-job', function() {

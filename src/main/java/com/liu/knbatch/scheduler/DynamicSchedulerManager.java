@@ -1,7 +1,7 @@
 package com.liu.knbatch.scheduler;
 
-import com.liu.knbatch.config.BatchJobRegistry;
 import com.liu.knbatch.config.BatchJobInfo;
+import com.liu.knbatch.dao.BatchJobConfigDao;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.batch.core.Job;
@@ -36,7 +36,7 @@ public class DynamicSchedulerManager implements SchedulingConfigurer {
     private static final DateTimeFormatter DATE_FORMATTER = DateTimeFormatter.ofPattern("yyyyMMdd");
     
     @Autowired
-    private BatchJobRegistry jobRegistry;
+    private BatchJobConfigDao batchJobConfigDao;
     
     @Autowired
     private JobLauncher jobLauncher;
@@ -57,13 +57,12 @@ public class DynamicSchedulerManager implements SchedulingConfigurer {
     
     @Override
     public void configureTasks(ScheduledTaskRegistrar taskRegistrar) {
-        // 获取所有有定时表达式的作业
-        List<BatchJobInfo> scheduledJobs = jobRegistry.getScheduledJobs();
+        // 停用的作业也要注册，这样以后在画面上启用时，不用重启就能执行。到点时执行不执行，由 executeBatchJob 判断
+        List<BatchJobInfo> allJobs = batchJobConfigDao.loadBatchJobs();
         
         logger.info("开始注册动态定时任务...");
-        logger.info("发现 {} 个需要定时执行的作业", scheduledJobs.size());
         
-        for (BatchJobInfo jobInfo : scheduledJobs) {
+        for (BatchJobInfo jobInfo : allJobs) {
             if (jobInfo.getCronExpression() != null && !jobInfo.getCronExpression().trim().isEmpty()) {
                 registerScheduledTask(taskRegistrar, jobInfo);
             }
@@ -106,6 +105,13 @@ public class DynamicSchedulerManager implements SchedulingConfigurer {
         String description = jobInfo.getDescription();
         
         try {
+            // 到点时从数据库读取现在的启用状态，画面上的开关不用重启就能生效
+            BatchJobInfo current = batchJobConfigDao.findByJobId(jobId);
+            if (current == null || !current.isEnabled()) {
+                logger.info("=== {} 已停用，本次不执行 ===", jobId);
+                return;
+            }
+            
             LocalDate currentDate = LocalDate.now();
             String baseDate = currentDate.format(DATE_FORMATTER);
             

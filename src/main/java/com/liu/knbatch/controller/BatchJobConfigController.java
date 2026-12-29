@@ -126,6 +126,16 @@ public class BatchJobConfigController {
         return "redirect:/batch/job";
     }
 
+    // 启用状态的开关按钮 - 只修改启用状态，定时执行从下一次开始按新的状态判断
+    @PostMapping("/batch/job/{jobId}/enabled")
+    @ResponseBody
+    public Map<String, Object> updateEnabled(@PathVariable("jobId") String jobId,
+            @RequestParam("enabled") boolean enabled) {
+        Map<String, Object> result = new HashMap<>();
+        result.put("success", batchJobConfigDao.updateEnabled(jobId, enabled) == 1);
+        return result;
+    }
+
     // 手动执行 Job
     @PostMapping("/batch/job/{jobId}/run")
     @ResponseBody

@@ -79,4 +79,11 @@
         WHERE job_id = #{jobId}
     </update>
 
+    <!-- 只修改启用状态（作业列表画面的开关按钮） -->
+    <update id="updateEnabled">
+        UPDATE t_batch_job_config
+        SET batch_enabled = #{enabled}
+        WHERE job_id = #{jobId}
+    </update>
+
 </mapper>

@@ -100,15 +100,6 @@ public class BatchJobRegistry {
     }
     
     /**
-     * 获取具有定时表达式的作业（用于定时任务调度）
-     */
-    public List<BatchJobInfo> getScheduledJobs() {
-        return jobRegistry.values().stream()
-                .filter(job -> job.getCronExpression() != null && !job.getCronExpression().trim().isEmpty())
-                .collect(ArrayList::new, ArrayList::add, ArrayList::addAll);
-    }
-    
-    /**
      * 打印所有已注册作业的详细信息（用于调试）
      */
     public void printAllJobs() {
