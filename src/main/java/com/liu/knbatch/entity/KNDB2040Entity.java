@@ -29,11 +29,11 @@ public class KNDB2040Entity {
     private int yearLsnCnt;                 // 年度总课时
 
     // --- 课费修正用 ---
-    private String lsnFeeId;                // 课费 ID
+    private String lsnFeeId;                // 课费 ID（没有课费时为 null）
     private String lessonId;                // 课程 ID
     private int lessonType;                 // 课程种别（0=课结算 / 1=月计划课 / 2=月加课）
     private double lsnFee;                  // 当前课费金额（用于判断第5节是否为0）
-    private String lsnMonth;                // 课费月份（yyyy-MM）
+    private String lessonSubjectSubId;      // 课程表上现在的子科目 ID（用于判断级别要不要改）
 
     public String getStuId() {
         return stuId;
@@ -179,11 +179,11 @@ public class KNDB2040Entity {
         this.lsnFee = lsnFee;
     }
 
-    public String getLsnMonth() {
-        return lsnMonth;
+    public String getLessonSubjectSubId() {
+        return lessonSubjectSubId;
     }
 
-    public void setLsnMonth(String lsnMonth) {
-        this.lsnMonth = lsnMonth;
+    public void setLessonSubjectSubId(String lessonSubjectSubId) {
+        this.lessonSubjectSubId = lessonSubjectSubId;
     }
 }

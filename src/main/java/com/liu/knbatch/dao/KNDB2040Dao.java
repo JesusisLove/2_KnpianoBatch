@@ -4,6 +4,7 @@ import com.liu.knbatch.entity.KNDB2040Entity;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
 
+import java.sql.Date;
 import java.util.List;
 import java.util.Map;
 
@@ -27,32 +28,48 @@ public interface KNDB2040Dao {
             @Param("stuId") String stuId,
             @Param("subjectId") String subjectId);
 
-    /** 取升级候补子科目列表（数值比较，剔除 ≤ 当前子科目） */
+    /** 取升级候补子科目列表（数值比较，保留 ≥ 当前子科目；价格取起价年度） */
     List<Map<String, Object>> getCandidateSubEdaList(
             @Param("subjectId") String subjectId,
-            @Param("currentSubjectSubId") String currentSubjectSubId);
+            @Param("currentSubjectSubId") String currentSubjectSubId,
+            @Param("startYear") int startYear);
 
-    /** 取枝番标准价格 */
+    /** 取起价年度的枝番标准价格 */
     Map<String, Object> getSubjectPrice(
             @Param("subjectId") String subjectId,
-            @Param("subjectSubId") String subjectSubId);
+            @Param("subjectSubId") String subjectSubId,
+            @Param("startYear") int startYear);
 
-    /** INSERT 学生档案新记录（操作1） */
-    void insertStudentDocument(@Param("doc") KNDB2040Entity doc);
-
-    /** 取需要修正的课费记录列表（操作2 用） */
-    List<KNDB2040Entity> getLsnFeeListToFix(
+    /** 取这次升级已经登记的档案（没有登记过时返回 null） */
+    KNDB2040Entity getRegisteredDocument(
             @Param("stuId") String stuId,
             @Param("subjectId") String subjectId,
-            @Param("startYearMonth") String startYearMonth);
+            @Param("subjectSubId") String subjectSubId,
+            @Param("adjustedDate") Date adjustedDate);
 
-    /** UPDATE 课费金额（操作2） */
+    /** 取下一条档案的调整日期（没有下一条时返回 null，即半封闭区间） */
+    Date getNextAdjustedDate(
+            @Param("stuId") String stuId,
+            @Param("subjectId") String subjectId,
+            @Param("adjustedDate") Date adjustedDate);
+
+    /** INSERT 学生档案新记录（STEP 1） */
+    void insertStudentDocument(@Param("doc") KNDB2040Entity doc);
+
+    /** 取区间里要修正的课（STEP 2、STEP 3 用，不包括已经付了钱的课） */
+    List<KNDB2040Entity> getLessonListToFix(
+            @Param("stuId") String stuId,
+            @Param("subjectId") String subjectId,
+            @Param("startDate") Date startDate,
+            @Param("nextAdjustedDate") Date nextAdjustedDate);
+
+    /** UPDATE 课费金额（STEP 3） */
     void updateLsnFee(
             @Param("lsnFeeId") String lsnFeeId,
             @Param("lessonId") String lessonId,
             @Param("newFee") double newFee);
 
-    /** UPDATE 课程表子科目ID（操作3） */
+    /** UPDATE 课程表子科目ID（STEP 2） */
     void updateLessonSubjectSubId(
             @Param("lessonId") String lessonId,
             @Param("newSubjectSubId") String newSubjectSubId);

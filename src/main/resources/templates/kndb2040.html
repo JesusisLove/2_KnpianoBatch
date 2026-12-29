@@ -292,6 +292,29 @@
 
     </div>
 
+    <!-- 档案已经登记过的提示 Modal -->
+    <div class="modal fade" id="forceModal" tabindex="-1" role="dialog" aria-labelledby="forceModalLabel"
+        aria-hidden="true">
+        <div class="modal-dialog modal-dialog-centered" role="document">
+            <div class="modal-content" style="border-radius: 12px; overflow: hidden;">
+                <div class="modal-header" style="background: linear-gradient(135deg, #f7971e, #ffd200);">
+                    <h5 class="modal-title font-weight-bold" id="forceModalLabel">档案已经登记过</h5>
+                    <button type="button" class="close" data-dismiss="modal" aria-label="Close">
+                        <span aria-hidden="true">&times;</span>
+                    </button>
+                </div>
+                <div class="modal-body">
+                    <p>该学生「<span id="forceSubjectName"></span>」的档案已经登记过：从 <span id="forceStartDate"></span> 开始，单价 <span id="forcePrice"></span>。</p>
+                    <p class="mb-0">强制执行的话，不会再登记档案，只按这个单价修正课程级别和课费。要强制执行吗？</p>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary" data-dismiss="modal">取消</button>
+                    <button type="button" id="btnForceExecute" class="btn btn-warning font-weight-bold">强制执行</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
     <!-- 确认执行 Modal -->
     <div class="modal fade" id="confirmModal" tabindex="-1" role="dialog" aria-labelledby="confirmModalLabel"
         aria-hidden="true">
@@ -412,27 +435,43 @@
                 }
 
                 // 取升级候补子科目列表
-                $.get('/kndb2040/subEdaList',
-                    { subjectId: subjectId, currentSubjectSubId: data.currentSubjectSubId },
-                    function (edaList) {
-                        var $select = $('#newSubjectSubId').empty()
-                            .append('<option value="">── 请选择升级后子科目 ──</option>');
-                        if (edaList.length === 0) {
-                            $select.append('<option value="" disabled>（无可升级的子科目）</option>');
-                        } else {
-                            $.each(edaList, function (i, item) {
-                                $select.append($('<option>').val(item.subjectSubId)
-                                    .text(item.subjectSubName + '（标准价格：' + item.subjectPrice + '）')
-                                    .data('price', item.subjectPrice));
-                            });
-                        }
-                        $select.prop('disabled', false);
-                    }).fail(function () {
-                        alert('取得升级候补列表失败，请重试。');
-                    });
+                loadSubEdaList('');
             }).fail(function () {
                 alert('取得当前子科目信息失败，请重试。');
             });
+        });
+
+        // ===== 取升级候补子科目列表（标准价格取起价年度的价格） =====
+        function loadSubEdaList(selectedSubId) {
+            $.get('/kndb2040/subEdaList',
+                {
+                    subjectId: $('#subjectId').val(),
+                    currentSubjectSubId: $('#currentSubjectSubId').val(),
+                    startYear: $('#startYear').val()
+                },
+                function (edaList) {
+                    var $select = $('#newSubjectSubId').empty()
+                        .append('<option value="">── 请选择升级后子科目 ──</option>');
+                    if (edaList.length === 0) {
+                        $select.append('<option value="" disabled>（无可升级的子科目）</option>');
+                    } else {
+                        $.each(edaList, function (i, item) {
+                            $select.append($('<option>').val(item.subjectSubId)
+                                .text(item.subjectSubName + '（标准价格：' + item.subjectPrice + '）')
+                                .prop('selected', item.subjectSubId === selectedSubId));
+                        });
+                    }
+                    $select.prop('disabled', false).change();
+                }).fail(function () {
+                    alert('取得升级候补列表失败，请重试。');
+                });
+        }
+
+        // ===== 更改起价年度 → 按新的年度重新取候补列表和标准价格（保留已选的子科目） =====
+        $('#startYear').change(function () {
+            if ($('#currentSubjectSubId').val()) {
+                loadSubEdaList($('#newSubjectSubId').val());
+            }
         });
 
         // ===== 选择升级后子科目 → 取标准价格 =====
@@ -451,7 +490,7 @@
                 return;
             }
 
-            $.get('/kndb2040/subPrice', { subjectId: subjectId, subjectSubId: subjectSubId }, function (data) {
+            $.get('/kndb2040/subPrice', { subjectId: subjectId, subjectSubId: subjectSubId, startYear: $('#startYear').val() }, function (data) {
                 if (data && data.subjectPrice != null) {
                     var price = data.subjectPrice;
                     $('#newLessonFeeDisplay').text(price + '');
@@ -495,7 +534,10 @@
             }
         });
 
-        // ===== 执行按钮点击 → 显示确认 Modal =====
+        // ===== 执行按钮点击 → 检查档案有没有登记过 → 显示确认 Modal =====
+        var forceExecute = false;   // 老师是否选了「强制执行」
+        var registeredPrice = 0;    // 档案里已经登记的单价
+
         $('#btnExecute').click(function () {
             if (!$('#stuId').val() || !$('#subjectId').val() || !$('#newSubjectSubId').val()) {
                 alert('请选择学生、科目、升级后子科目。');
@@ -511,18 +553,56 @@
             var adjVal = (adj !== '') ? parseFloat(adj) : 0;
             var stdPrice = parseFloat($('#newLessonFee').val()) || 0;
             var effectiveUnit = (adjVal > 0) ? adjVal : stdPrice;
-            var effectiveMonthly = effectiveUnit * 4;
 
-            // 填充确认 Modal
+            // 检查档案表里有没有这次升级的档案
+            $.get('/kndb2040/checkDoc', {
+                stuId: $('#stuId').val(),
+                subjectId: $('#subjectId').val(),
+                newSubjectSubId: $('#newSubjectSubId').val(),
+                startYear: $('#startYear').val(),
+                startMonth: $('#startMonth').val()
+            }, function (data) {
+                if (data.registered) {
+                    // 已经登记过：弹出提示，由老师选择是否强制执行
+                    registeredPrice = data.price;
+                    $('#forceSubjectName').text($('#subjectId option:selected').text().split(' ').slice(1).join(' ')
+                        + ' ' + selectedSubName());
+                    $('#forceStartDate').text($('#startYear').val() + '-' + ('0' + $('#startMonth').val()).slice(-2) + '-01');
+                    $('#forcePrice').text(registeredPrice + '');
+                    $('#forceModal').modal('show');
+                } else {
+                    showConfirm(false, effectiveUnit);
+                }
+            }).fail(function () {
+                alert('检查学生档案失败，请重试。');
+            });
+        });
+
+        // ===== 强制执行 → 显示确认 Modal（单价用档案里已经登记的价格） =====
+        $('#btnForceExecute').click(function () {
+            // 等提示框完全关闭以后，再显示确认 Modal
+            $('#forceModal').one('hidden.bs.modal', function () {
+                showConfirm(true, registeredPrice);
+            }).modal('hide');
+        });
+
+        // 已选的升级后子科目名称（去掉后面的标准价格）
+        function selectedSubName() {
+            return $('#newSubjectSubId option:selected').text().replace(/（标准价格.*）$/, '').trim();
+        }
+
+        // 填充并显示确认 Modal
+        function showConfirm(force, unitPrice) {
+            forceExecute = force;
             $('#confirmStuId').text($('#stuId option:selected').text());
             $('#confirmSubjectId').text($('#subjectId option:selected').text());
-            $('#confirmNewSubId').text($('#newSubjectSubId option:selected').text().replace(/（标准价格.*）$/, '').trim());
+            $('#confirmNewSubId').text(selectedSubName());
             $('#confirmStartYearMonth').text($('#startYear').val() + '年 ' + $('#startMonth').val() + '月');
-            $('#confirmUnitPrice').text(effectiveUnit + '');
-            $('#confirmMonthlyFee').text(effectiveMonthly + '');
+            $('#confirmUnitPrice').text(unitPrice + '');
+            $('#confirmMonthlyFee').text((unitPrice * 4) + '');
 
             $('#confirmModal').modal('show');
-        });
+        }
 
         // ===== 确认执行 → AJAX 提交 =====
         $('#btnConfirmExecute').click(function () {
@@ -545,7 +625,8 @@
                     newLessonFee: $('#newLessonFee').val(),
                     newLessonFeeAdjusted: $('#newLessonFeeAdjustedInput').val().trim() || '0',
                     startYear: $('#startYear').val(),
-                    startMonth: $('#startMonth').val()
+                    startMonth: $('#startMonth').val(),
+                    forceExecute: forceExecute
                 },
                 success: function (data) {
                     if (data.success) {

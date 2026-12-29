@@ -4,7 +4,9 @@ import com.liu.knbatch.dao.KNDB2040Dao;
 import com.liu.knbatch.entity.KNDB2040Entity;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.batch.core.BatchStatus;
 import org.springframework.batch.core.Job;
+import org.springframework.batch.core.JobExecution;
 import org.springframework.batch.core.JobParameters;
 import org.springframework.batch.core.JobParametersBuilder;
 import org.springframework.batch.core.launch.JobLauncher;
@@ -17,6 +19,7 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseBody;
 
+import java.sql.Date;
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
 import java.util.HashMap;
@@ -76,25 +79,52 @@ public class KNDB2040Controller {
     }
 
     /**
-     * AJAX: 根据科目ID + 当前子科目ID 取升级候补子科目列表（数值比较剔除 ≤ 当前子科目）
+     * AJAX: 根据科目ID + 当前子科目ID 取升级候补子科目列表（保留 ≥ 当前子科目，价格取起价年度）
      */
     @GetMapping("/kndb2040/subEdaList")
     @ResponseBody
     public List<Map<String, Object>> getSubEdaList(
             @RequestParam String subjectId,
-            @RequestParam String currentSubjectSubId) {
-        return kndb2040Dao.getCandidateSubEdaList(subjectId, currentSubjectSubId);
+            @RequestParam String currentSubjectSubId,
+            @RequestParam int startYear) {
+        return kndb2040Dao.getCandidateSubEdaList(subjectId, currentSubjectSubId, startYear);
     }
 
     /**
-     * AJAX: 根据科目ID + 子科目ID 取标准价格
+     * AJAX: 根据科目ID + 子科目ID + 起价年度 取标准价格
      */
     @GetMapping("/kndb2040/subPrice")
     @ResponseBody
     public Map<String, Object> getSubPrice(
             @RequestParam String subjectId,
-            @RequestParam String subjectSubId) {
-        return kndb2040Dao.getSubjectPrice(subjectId, subjectSubId);
+            @RequestParam String subjectSubId,
+            @RequestParam int startYear) {
+        return kndb2040Dao.getSubjectPrice(subjectId, subjectSubId, startYear);
+    }
+
+    /**
+     * AJAX: 检查档案表里有没有这次升级的档案（同一学生 + 科目 + 级别 + 起价年月的1日）
+     * 有：返回 {"registered": true, "price": 档案里登记的单价}
+     * 没有：返回 {"registered": false}
+     */
+    @GetMapping("/kndb2040/checkDoc")
+    @ResponseBody
+    public Map<String, Object> checkDoc(
+            @RequestParam String stuId,
+            @RequestParam String subjectId,
+            @RequestParam String newSubjectSubId,
+            @RequestParam int startYear,
+            @RequestParam int startMonth) {
+        Date adjustedDate = Date.valueOf(String.format("%04d-%02d-01", startYear, startMonth));
+        KNDB2040Entity doc = kndb2040Dao.getRegisteredDocument(stuId, subjectId, newSubjectSubId, adjustedDate);
+
+        Map<String, Object> result = new HashMap<>();
+        result.put("registered", doc != null);
+        if (doc != null) {
+            // 调整价格大于 0 用调整价格，否则用标准价格
+            result.put("price", doc.getNewLessonFeeAdjusted() > 0 ? doc.getNewLessonFeeAdjusted() : doc.getNewLessonFee());
+        }
+        return result;
     }
 
     /**
@@ -110,7 +140,8 @@ public class KNDB2040Controller {
             @RequestParam double newLessonFee,
             @RequestParam(required = false, defaultValue = "0") double newLessonFeeAdjusted,
             @RequestParam int startYear,
-            @RequestParam int startMonth) {
+            @RequestParam int startMonth,
+            @RequestParam(required = false, defaultValue = "false") boolean forceExecute) {
 
         String startYearMonth = String.format("%04d-%02d", startYear, startMonth);
         Map<String, Object> result = new HashMap<>();
@@ -127,10 +158,17 @@ public class KNDB2040Controller {
                     .addDouble("newLessonFee", newLessonFee)
                     .addDouble("newLessonFeeAdjusted", newLessonFeeAdjusted)
                     .addString("startYearMonth", startYearMonth)
+                    .addString("forceExecute", String.valueOf(forceExecute))
                     .addLong("timestamp", System.currentTimeMillis())
                     .toJobParameters();
 
-            jobLauncher.run(kndb2040Job, params);
+            // 作业失败时 run() 不会抛出异常，要看执行结果
+            JobExecution execution = jobLauncher.run(kndb2040Job, params);
+            if (execution.getStatus() != BatchStatus.COMPLETED) {
+                String reason = execution.getAllFailureExceptions().isEmpty() ? "请查看执行日志"
+                        : execution.getAllFailureExceptions().get(0).getMessage();
+                throw new IllegalStateException(reason);
+            }
 
             logger.info("KNDB2040 执行完了 - stuId={}, subjectId={}, 起价年月={}", stuId, subjectId, startYearMonth);
             result.put("success", true);

@@ -37,21 +37,21 @@
           AND subject_id = #{subjectId}
     </select>
 
-    <!-- 升级候补子科目列表（数值比较剔除 ≤ 当前子科目） -->
+    <!-- 升级候补子科目列表（数值比较，保留 ≥ 当前子科目；价格取起价年度） -->
     <select id="getCandidateSubEdaList" resultType="map">
         SELECT subject_sub_id   AS subjectSubId,
                subject_sub_name AS subjectSubName,
                subject_price    AS subjectPrice
         FROM t_info_subject_edaban
         WHERE subject_id = #{subjectId}
-          AND subject_year = YEAR(CURDATE())
+          AND subject_year = #{startYear}
           AND del_flg = 0
           AND CAST(REGEXP_REPLACE(subject_sub_id, '[^0-9]', '') AS UNSIGNED)
             >= CAST(REGEXP_REPLACE(#{currentSubjectSubId}, '[^0-9]', '') AS UNSIGNED)
         ORDER BY CAST(REGEXP_REPLACE(subject_sub_id, '[^0-9]', '') AS UNSIGNED)
     </select>
 
-    <!-- 枝番标准价格 -->
+    <!-- 起价年度的枝番标准价格 -->
     <select id="getSubjectPrice" resultType="map">
         SELECT subject_sub_id   AS subjectSubId,
                subject_sub_name AS subjectSubName,
@@ -59,10 +59,35 @@
         FROM t_info_subject_edaban
         WHERE subject_id = #{subjectId}
           AND subject_sub_id = #{subjectSubId}
-          AND subject_year = YEAR(CURDATE())
+          AND subject_year = #{startYear}
     </select>
 
-    <!-- INSERT 学生档案新记录（操作1） -->
+    <!-- 这次升级已经登记的档案（条件就是档案表的主键，最多一条） -->
+    <select id="getRegisteredDocument" resultType="com.liu.knbatch.entity.KNDB2040Entity">
+        SELECT
+            stu_id              AS stuId,
+            subject_id          AS subjectId,
+            subject_sub_id      AS newSubjectSubId,
+            adjusted_date       AS adjustedDate,
+            lesson_fee          AS newLessonFee,
+            lesson_fee_adjusted AS newLessonFeeAdjusted
+        FROM t_info_student_document
+        WHERE stu_id = #{stuId}
+          AND subject_id = #{subjectId}
+          AND subject_sub_id = #{subjectSubId}
+          AND adjusted_date = #{adjustedDate}
+    </select>
+
+    <!-- 下一条档案的调整日期：同一学生、同一科目，晚于起价年月1日的档案中最早的一条 -->
+    <select id="getNextAdjustedDate" resultType="java.sql.Date">
+        SELECT MIN(adjusted_date)
+        FROM t_info_student_document
+        WHERE stu_id = #{stuId}
+          AND subject_id = #{subjectId}
+          AND adjusted_date > #{adjustedDate}
+    </select>
+
+    <!-- INSERT 学生档案新记录（STEP 1） -->
     <insert id="insertStudentDocument">
         INSERT INTO t_info_student_document (
             stu_id,
@@ -88,27 +113,40 @@
     </insert>
 
     <!--
-        取需要修正的课费记录列表（操作2 用）
-        JOIN 路径：t_info_lesson_fee → t_info_lesson → 取 subject_id / lesson_type
-        条件：stu_id + subject_id + lsn_month >= 起价年月 + own_flg=0 + del_flg=0
+        取区间里要修正的课（STEP 2、STEP 3 用）
+        区间：排课日期 >= 起价年月的1日，并且 < 下一条档案的调整日期（没有下一条时不限制结束）
+        LEFT JOIN 课费表：没有课费的课（还没签到）也要取出来，这时 lsnFeeId 为 null
+        NOT EXISTS：已经付了钱的课（包括预支付）不取出来，级别和课费都不改
     -->
-    <select id="getLsnFeeListToFix" resultType="com.liu.knbatch.entity.KNDB2040Entity">
-        SELECT fee.lsn_fee_id  AS lsnFeeId,
-               fee.lesson_id   AS lessonId,
-               lsn.lesson_type AS lessonType,
-               fee.lsn_fee     AS lsnFee,
-               fee.lsn_month   AS lsnMonth
-        FROM t_info_lesson_fee fee
-        INNER JOIN t_info_lesson lsn ON fee.lesson_id = lsn.lesson_id
-        WHERE lsn.stu_id     = #{stuId}
+    <select id="getLessonListToFix" resultType="com.liu.knbatch.entity.KNDB2040Entity">
+        SELECT
+            lsn.lesson_id      AS lessonId,
+            lsn.lesson_type    AS lessonType,
+            lsn.subject_sub_id AS lessonSubjectSubId,
+            fee.lsn_fee_id     AS lsnFeeId,
+            fee.lsn_fee        AS lsnFee
+        FROM t_info_lesson lsn
+        LEFT JOIN t_info_lesson_fee fee
+               ON fee.lesson_id = lsn.lesson_id
+              AND fee.del_flg = 0
+        WHERE lsn.stu_id = #{stuId}
           AND lsn.subject_id = #{subjectId}
-          AND fee.lsn_month  >= #{startYearMonth}
-          AND fee.own_flg    = 0
-          AND fee.del_flg    = 0
-        ORDER BY fee.lsn_month, fee.lsn_fee_id, fee.lesson_id
+          AND lsn.del_flg = 0
+          AND lsn.schedual_date >= #{startDate}
+        <if test="nextAdjustedDate != null">
+          AND lsn.schedual_date &lt; #{nextAdjustedDate}
+        </if>
+          AND NOT EXISTS (
+              SELECT 1
+              FROM t_info_lesson_fee paid
+              WHERE paid.lesson_id = lsn.lesson_id
+                AND paid.del_flg = 0
+                AND paid.own_flg = 1
+          )
+        ORDER BY lsn.schedual_date, lsn.lesson_id
     </select>
 
-    <!-- UPDATE 课费金额（操作2） -->
+    <!-- UPDATE 课费金额（STEP 3） -->
     <update id="updateLsnFee">
         UPDATE t_info_lesson_fee
         SET lsn_fee     = #{newFee},
@@ -118,7 +156,7 @@
     </update>
 
     <!--
-        UPDATE 课程表子科目ID（操作3）
+        UPDATE 课程表子科目ID（STEP 2）
         条件：lesson_id（主键）精准更新
         目的：让视图能通过新 subject_sub_id 关联到新档案记录，正确显示新价格
     -->

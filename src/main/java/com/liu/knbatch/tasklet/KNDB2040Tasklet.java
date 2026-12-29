@@ -25,12 +25,14 @@ import java.util.Map;
 /**
  * KNDB2040 学生指定月课费金额修正 业务处理任务
  *
- * 业务逻辑：
- * 1. 向 t_info_student_document 插入新子科目档案记录（adjusted_date = 起价月1日）
- * 2. 修正 t_info_lesson_fee 中指定学生+科目+起价年月以降的未付费（own_flg=0）记录
- *    - lessonType=1（月计划课）且 lsn_fee=0 的第5节跳过，不修正
- *    - lessonType=2（月加课）/ lessonType=0（课结算）每条直接修正
- * 两个操作在同一事务内执行。
+ * 业务逻辑（只处理这一个价格区间里的课）：
+ * 0. 检查档案表里有没有这次升级的档案。已经有的话，老师选了「强制执行」才继续，并且跳过第 1 步
+ * 1. 更新档案表：插入新子科目档案记录（adjusted_date = 起价月1日）
+ * 2. 更新课程表：旧级别的课改成新级别
+ * 3. 更新课费表：已经产生课费、还没付钱（own_flg=0）的课，课费改成新价格
+ *    - lessonType=1（月计划课）且 lsn_fee=0 的第5节保持 0
+ * 还没签到的课没有课费，只做第 2 步；已经付了钱的课，级别和课费都不改。
+ * 以上处理在同一事务内执行。
  *
  * @author Liu
  * @version 1.0.0
@@ -74,6 +76,10 @@ public class KNDB2040Tasklet implements Tasklet {
             double newLessonFee         = (Double) params.get("newLessonFee");
             double newLessonFeeAdjusted = (Double) params.get("newLessonFeeAdjusted");
             String startYearMonth       = (String) params.get("startYearMonth");
+            // 老师是否选了「强制执行」（档案表里已经有这次升级的档案时）
+            boolean forceExecute        = Boolean.parseBoolean((String) params.get("forceExecute"));
+            // adjusted_date = 起价年月的1日（如 "2026-03" → 2026-03-01）
+            Date adjustedDate           = Date.valueOf(startYearMonth + "-01");
 
             addLog(logContent, "处理参数 - 学生ID: " + stuId + ", 科目ID: " + subjectId
                     + ", 新子科目: " + newSubjectSubId + ", 起价年月: " + startYearMonth);
@@ -82,69 +88,87 @@ public class KNDB2040Tasklet implements Tasklet {
 
             // 决定实际使用的价格（调整价格优先，未指定则用标准价格）
             double effectivePrice = (newLessonFeeAdjusted > 0) ? newLessonFeeAdjusted : newLessonFee;
-            addLog(logContent, "实际使用价格: " + effectivePrice
-                    + "（标准: " + newLessonFee + ", 调整: " + newLessonFeeAdjusted + "）");
-            logger.info("实际使用价格: {}（标准: {}, 调整: {}）", effectivePrice, newLessonFee, newLessonFeeAdjusted);
 
-            // ------- 操作1：INSERT 学生档案新记录 -------
-            addLog(logContent, "操作1: 开始 INSERT 学生档案新记录...");
-            logger.info("操作1: 开始 INSERT 学生档案新记录...");
+            // ------- 检查：档案表里有没有这次升级的档案 -------
+            KNDB2040Entity registeredDoc = kndb2040Dao.getRegisteredDocument(
+                    stuId, subjectId, newSubjectSubId, adjustedDate);
 
-            // 从当前档案取 pay_style / minutes_per_lsn / year_lsn_cnt
-            KNDB2040Entity currentDoc = kndb2040Dao.getCurrentSubjectInfo(stuId, subjectId);
+            if (registeredDoc != null) {
+                if (!forceExecute) {
+                    // 画面上已经检查过，走到这里说明检查之后档案才被登记。什么都不改，让老师重新操作
+                    throw new IllegalStateException("这次升级的档案已经登记过，请重新操作并选择是否强制执行。");
+                }
+                // 强制执行：跳过 STEP 1，不登记档案。单价用档案里已经登记的价格，不用画面上输入的价格
+                effectivePrice = registeredDoc.getNewLessonFeeAdjusted() > 0
+                        ? registeredDoc.getNewLessonFeeAdjusted() : registeredDoc.getNewLessonFee();
+                addLog(logContent, "STEP 1: 跳过 - 档案已经登记过，强制执行。使用档案里登记的价格: " + effectivePrice);
+                logger.info("STEP 1: 跳过 - 档案已经登记过，强制执行。使用档案里登记的价格: {}", effectivePrice);
+            } else {
+                // ------- STEP 1：更新档案表（INSERT 学生档案新记录） -------
+                // 从当前档案取 pay_style / minutes_per_lsn / year_lsn_cnt
+                KNDB2040Entity currentDoc = kndb2040Dao.getCurrentSubjectInfo(stuId, subjectId);
 
-            KNDB2040Entity newDoc = new KNDB2040Entity();
-            newDoc.setStuId(stuId);
-            newDoc.setSubjectId(subjectId);
-            newDoc.setNewSubjectSubId(newSubjectSubId);
-            // adjusted_date = 起价年月的1日（如 "2026-03" → 2026-03-01）
-            newDoc.setAdjustedDate(Date.valueOf(startYearMonth + "-01"));
-            newDoc.setPayStyle(currentDoc.getPayStyle());
-            newDoc.setMinutesPerLsn(currentDoc.getMinutesPerLsn());
-            newDoc.setYearLsnCnt(currentDoc.getYearLsnCnt());
-            newDoc.setNewLessonFee(newLessonFee);
-            newDoc.setNewLessonFeeAdjusted(newLessonFeeAdjusted > 0 ? newLessonFeeAdjusted : 0);
+                KNDB2040Entity newDoc = new KNDB2040Entity();
+                newDoc.setStuId(stuId);
+                newDoc.setSubjectId(subjectId);
+                newDoc.setNewSubjectSubId(newSubjectSubId);
+                newDoc.setAdjustedDate(adjustedDate);
+                newDoc.setPayStyle(currentDoc.getPayStyle());
+                newDoc.setMinutesPerLsn(currentDoc.getMinutesPerLsn());
+                newDoc.setYearLsnCnt(currentDoc.getYearLsnCnt());
+                newDoc.setNewLessonFee(newLessonFee);
+                newDoc.setNewLessonFeeAdjusted(newLessonFeeAdjusted > 0 ? newLessonFeeAdjusted : 0);
 
-            kndb2040Dao.insertStudentDocument(newDoc);
+                kndb2040Dao.insertStudentDocument(newDoc);
 
-            addLog(logContent, "操作1: 完了 - stu_id=" + stuId
-                    + ", 新子科目=" + newSubjectSubId + ", adjusted_date=" + newDoc.getAdjustedDate());
-            logger.info("操作1: 完了 - stu_id={}, 新子科目={}, adjusted_date={}",
-                    stuId, newSubjectSubId, newDoc.getAdjustedDate());
+                addLog(logContent, "STEP 1: 完了 - 登记档案 stu_id=" + stuId + ", 新子科目=" + newSubjectSubId
+                        + ", adjusted_date=" + adjustedDate + ", 使用价格=" + effectivePrice);
+                logger.info("STEP 1: 完了 - 登记档案 stu_id={}, 新子科目={}, adjusted_date={}, 使用价格={}",
+                        stuId, newSubjectSubId, adjustedDate, effectivePrice);
+            }
 
-            // ------- 操作2：UPDATE 课费表 -------
-            addLog(logContent, "操作2: 开始修正课费记录...");
-            logger.info("操作2: 开始修正课费记录...");
+            // ------- 确定价格区间的结束 -------
+            // 封闭区间：下一条档案的调整日期（修正到它的前一天）
+            // 半封闭区间：null（后面没有新的档案，一直修正到最后）
+            Date nextAdjustedDate = kndb2040Dao.getNextAdjustedDate(stuId, subjectId, adjustedDate);
+            addLog(logContent, "修正范围: 排课日期从 " + adjustedDate
+                    + (nextAdjustedDate != null ? " 到 " + nextAdjustedDate + " 的前一天" : " 开始，一直到最后"));
+            logger.info("修正范围: 开始={}, 下一条档案的调整日期={}", adjustedDate, nextAdjustedDate);
 
-            List<KNDB2040Entity> feeList = kndb2040Dao.getLsnFeeListToFix(stuId, subjectId, startYearMonth);
-            addLog(logContent, "操作2: 取得修正对象记录数=" + feeList.size());
-            logger.info("操作2: 取得修正对象记录数={}", feeList.size());
+            // 取区间里要修正的课：没有课费的课 + 有课费但还没付钱的课。已经付了钱的课不取出来
+            List<KNDB2040Entity> lessonList = kndb2040Dao.getLessonListToFix(
+                    stuId, subjectId, adjustedDate, nextAdjustedDate);
 
             int lessonUpdatedCount = 0;
-            for (KNDB2040Entity fee : feeList) {
-                // 操作3：用 lesson_id（主键）精准更新课程表子科目ID（所有记录均需更新）
-                kndb2040Dao.updateLessonSubjectSubId(fee.getLessonId(), newSubjectSubId);
-                lessonUpdatedCount++;
+            for (KNDB2040Entity lesson : lessonList) {
+                // ------- STEP 2：更新课程表的级别（已经是新级别的不用改） -------
+                if (!newSubjectSubId.equals(lesson.getLessonSubjectSubId())) {
+                    kndb2040Dao.updateLessonSubjectSubId(lesson.getLessonId(), newSubjectSubId);
+                    lessonUpdatedCount++;
+                }
 
-                // 操作2：lessonType=1（月计划课）且 lsn_fee=0 的第5节跳过课费修正
-                if (fee.getLessonType() == LESSON_TYPE_MONTHLY_SCHEDUAL && fee.getLsnFee() == 0) {
-                    logger.debug("  跳过课费修正（第5节 lsn_fee=0）: lsn_fee_id={}, lesson_id={}",
-                            fee.getLsnFeeId(), fee.getLessonId());
+                // ------- STEP 3：更新课费表的金额 -------
+                // 没有课费（还没签到）：只改级别，不改课费
+                if (lesson.getLsnFeeId() == null) {
                     continue;
                 }
-                kndb2040Dao.updateLsnFee(fee.getLsnFeeId(), fee.getLessonId(), effectivePrice);
+                // 月计划课（lessonType=1）且 lsn_fee=0 的第5节：课费保持 0
+                if (lesson.getLessonType() == LESSON_TYPE_MONTHLY_SCHEDUAL && lesson.getLsnFee() == 0) {
+                    continue;
+                }
+                kndb2040Dao.updateLsnFee(lesson.getLsnFeeId(), lesson.getLessonId(), effectivePrice);
                 updatedCount++;
             }
 
-            addLog(logContent, "操作2: 完了 - 课费修正件数=" + updatedCount);
-            logger.info("操作2: 完了 - 课费修正件数={}", updatedCount);
-            addLog(logContent, "操作3: 完了 - 课程子科目ID更新件数=" + lessonUpdatedCount);
-            logger.info("操作3: 完了 - 课程子科目ID更新件数={}", lessonUpdatedCount);
+            addLog(logContent, "STEP 2: 完了 - 课程级别更新件数=" + lessonUpdatedCount);
+            logger.info("STEP 2: 完了 - 课程级别更新件数={}", lessonUpdatedCount);
+            addLog(logContent, "STEP 3: 完了 - 课费修正件数=" + updatedCount);
+            logger.info("STEP 3: 完了 - 课费修正件数={}", updatedCount);
 
             contribution.incrementWriteCount(updatedCount + lessonUpdatedCount);
 
             success = true;
-            logExecutionResult(batchName, "SUCCESS", feeList.size(), updatedCount, startTime, logContent);
+            logExecutionResult(batchName, "SUCCESS", lessonList.size(), updatedCount, startTime, logContent);
 
             return RepeatStatus.FINISHED;
 
