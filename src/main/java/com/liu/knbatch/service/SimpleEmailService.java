@@ -8,10 +8,13 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.mail.SimpleMailMessage;
 import org.springframework.mail.javamail.JavaMailSender;
+import org.springframework.mail.javamail.MimeMailMessage;
 import org.springframework.stereotype.Service;
+import org.springframework.web.util.HtmlUtils;
 
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
+import java.util.List;
 
 @Service
 @ConditionalOnProperty(prefix = "knbatch.email", name = "enabled", havingValue = "true")
@@ -58,6 +61,15 @@ public class SimpleEmailService {
      */
     public void sendBatchNotification(String fromEmail, String toEmails, String jobName, String jobDiscription, boolean success, String logContent,
             String warning, String statusText) {
+        sendBatchNotification(fromEmail, toEmails, jobName, jobDiscription, success, logContent, warning, statusText, null);
+    }
+
+    /**
+     * 有红色粗体的批处理通知：正文里包含 redBoldTexts 其中一个的行，整行用红色粗体显示（如 KNDB3020 同一天登记了两个级别）。
+     * redBoldTexts 为空时，和以前一样发纯文字的邮件
+     */
+    public void sendBatchNotification(String fromEmail, String toEmails, String jobName, String jobDiscription, boolean success, String logContent,
+            String warning, String statusText, List<String> redBoldTexts) {
         try {
             // 检查必要配置
             if (fromEmail == null || fromEmail.trim().isEmpty() || 
@@ -106,7 +118,15 @@ public class SimpleEmailService {
             message.setText(emailContent);
             
             // 发送邮件
-            mailSender.send(message);
+            if (redBoldTexts == null || redBoldTexts.isEmpty()) {
+                mailSender.send(message);
+            } else {
+                // 纯文字的邮件不能显示颜色，所以改用 HTML 格式。收件人、标题和纯文字的邮件相同
+                MimeMailMessage htmlMessage = new MimeMailMessage(mailSender.createMimeMessage());
+                message.copyTo(htmlMessage);
+                htmlMessage.getMimeMessageHelper().setText(toHtml(emailContent, redBoldTexts), true);
+                mailSender.send(htmlMessage.getMimeMessage());
+            }
             logger.info("邮件发送成功 - jobName: {}, status: {}, recipients: {}", 
                        jobName, status, toEmails);
             
@@ -158,6 +178,22 @@ public class SimpleEmailService {
         return content.toString();
     }
     
+    /**
+     * 把纯文字的正文转换成 HTML，包含 redBoldTexts 的行用红色粗体
+     */
+    private String toHtml(String text, List<String> redBoldTexts) {
+        StringBuilder html = new StringBuilder("<html><body>");
+        for (String line : text.split("\n", -1)) {
+            // 转义特殊字符；空格换成 &nbsp;，否则行首的缩进会消失
+            String escaped = HtmlUtils.htmlEscape(line, "UTF-8").replace("  ", "&nbsp;&nbsp;");
+            if (redBoldTexts.stream().anyMatch(line::contains)) {
+                escaped = "<b style=\"color:#d60000\">" + escaped + "</b>";
+            }
+            html.append(escaped).append("<br>\n");
+        }
+        return html.append("</body></html>").toString();
+    }
+
     /**
      * 根据配置决定是否应该发送邮件
      */

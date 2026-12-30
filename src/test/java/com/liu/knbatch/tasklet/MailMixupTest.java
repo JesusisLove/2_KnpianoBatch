@@ -48,7 +48,7 @@ class MailMixupTest {
     /** 所有会发邮件的作业。以后追加会发邮件的作业时，要加到这里 */
     private static final List<Tasklet> ALL_MAIL_TASKLETS = List.of(
             new KNDB1010Tasklet(), new KNDB2020Tasklet(), new KNDB2030Tasklet(), new KNDB2040Tasklet(),
-            new KNDB2060Tasklet(), new KNDB3010Tasklet(), new KNDB4000Tasklet(), new KNDB4010Tasklet(),
+            new KNDB2060Tasklet(), new KNDB3010Tasklet(), new KNDB3020Tasklet(), new KNDB4000Tasklet(), new KNDB4010Tasklet(),
             new KNDB4020Tasklet(), new KNDB4030Tasklet(), new KNDB5000Tasklet());
 
     private final List<SimpleMailMessage> sent = Collections.synchronizedList(new ArrayList<>());
@@ -88,7 +88,7 @@ class MailMixupTest {
     }
 
     @Test
-    @DisplayName("11个作业同时发邮件，每封邮件都发给自己的收件人")
+    @DisplayName("12个作业同时发邮件，每封邮件都发给自己的收件人")
     void differentJobsAtTheSameTime() throws Exception {
         int count = ALL_MAIL_TASKLETS.size();
         ExecutorService pool = Executors.newFixedThreadPool(count);
@@ -114,8 +114,8 @@ class MailMixupTest {
                     wrong.merge(jobId, 1, Integer::sum);
                 }
             }
-            // KNDB3010 和 KNDB5000 只发给维护者，其他 9 个作业发给维护者和老师
-            assertEquals(20, sent.size());
+            // KNDB3010 和 KNDB5000 只发给维护者；KNDB3020 没有更新档案时也只发给维护者；其他 9 个作业发给维护者和老师
+            assertEquals(21, sent.size());
         }
         pool.shutdown();
         assertEquals(Map.of(), wrong, "发错收件人的邮件件数");
