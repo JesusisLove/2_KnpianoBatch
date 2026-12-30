@@ -40,6 +40,13 @@ public interface KNDB2040Dao {
             @Param("subjectSubId") String subjectSubId,
             @Param("startYear") int startYear);
 
+    /** 取执行失败时给用户的邮件里用的名称（stuName / subjectName / subjectSubName） */
+    Map<String, String> getNamesForMail(
+            @Param("stuId") String stuId,
+            @Param("subjectId") String subjectId,
+            @Param("subjectSubId") String subjectSubId,
+            @Param("startYear") int startYear);
+
     /** 取这次升级已经登记的档案（没有登记过时返回 null） */
     KNDB2040Entity getRegisteredDocument(
             @Param("stuId") String stuId,

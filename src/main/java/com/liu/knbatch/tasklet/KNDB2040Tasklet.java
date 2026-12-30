@@ -33,6 +33,7 @@ import java.util.Map;
  *    - lessonType=1（月计划课）且 lsn_fee=0 的第5节保持 0
  * 还没签到的课没有课费，只做第 2 步；已经付了钱的课，级别和课费都不改。
  * 以上处理在同一事务内执行。
+ * 执行成功时不发邮件。执行失败时先给程序维护者发执行日志，再给用户发一封说明，告诉用户没有成功、已经通知维护人员。
  *
  * @author Liu
  * @version 1.0.0
@@ -180,7 +181,8 @@ public class KNDB2040Tasklet implements Tasklet {
             success = false;
             logExecutionResult(batchName, "ERROR", 0, updatedCount, startTime, logContent);
 
-            sendEmailNotification(batchName, description, success, logContent.toString());
+            sendEmailNotification(batchName, description, success, logContent.toString(),
+                    chunkContext.getStepContext().getJobParameters());
             throw e;
         }
     }
@@ -220,9 +222,10 @@ public class KNDB2040Tasklet implements Tasklet {
     }
 
     /**
-     * 发送邮件通知
+     * 发送邮件通知（只在执行失败时调用）
      */
-    private void sendEmailNotification(String jobName, String description, boolean success, String logContent) {
+    private void sendEmailNotification(String jobName, String description, boolean success, String logContent,
+            Map<String, Object> params) {
         BatchMailInfo mailInfo = mailDao.selectMailInfo(jobId);
         try {
             if (emailService != null) {
@@ -231,7 +234,7 @@ public class KNDB2040Tasklet implements Tasklet {
 
                 if (!mailInfo.getEmailToUser().isEmpty()) {
                     emailService.sendBatchNotification(mailInfo.getEmailFrom(), mailInfo.getEmailToUser(),
-                            jobName, description, success, logContent);
+                            jobName, description, success, buildUserMailContent(description, params));
                 }
 
                 logger.info("邮件通知发送完成 - jobName: {}, success: {}", jobName, success);
@@ -241,5 +244,25 @@ public class KNDB2040Tasklet implements Tasklet {
         } catch (Exception e) {
             logger.error("发送邮件通知时出错 - jobName: {}, error: {}", jobName, e.getMessage(), e);
         }
+    }
+
+    /**
+     * 执行失败时给用户的邮件内容
+     */
+    private String buildUserMailContent(String description, Map<String, Object> params) {
+        String[] startYearMonth = ((String) params.get("startYearMonth")).split("-");
+        int startYear = Integer.parseInt(startYearMonth[0]);
+        int startMonth = Integer.parseInt(startYearMonth[1]);
+        Map<String, String> names = kndb2040Dao.getNamesForMail((String) params.get("stuId"),
+                (String) params.get("subjectId"), (String) params.get("newSubjectSubId"), startYear);
+
+        return "老师您好：\n\n"
+                + "您刚才执行的「" + description + "」没有成功，课程级别、课费和学生档案都没有改动。\n\n"
+                + "学生：" + names.get("stuName") + "\n"
+                + "科目：" + names.get("subjectName") + "\n"
+                + "升级后的级别：" + names.get("subjectSubName") + "\n"
+                + "起价年月：" + startYear + " 年 " + startMonth + " 月\n\n"
+                + "系统已经给维护人员发送了邮件，请他们处理这个问题。\n"
+                + "请您稍后再执行一次。如果还是失败，请等维护人员处理好以后再执行。\n";
     }
 }

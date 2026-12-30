@@ -6,9 +6,11 @@ import com.liu.knbatch.config.DeployEnvironment;
 import com.liu.knbatch.dao.BatchJobConfigDao;
 import com.liu.knbatch.dao.BatchMailConfigDao;
 import com.liu.knbatch.dao.KNDB1010Dao;
+import com.liu.knbatch.dao.KNDB2040Dao;
 import com.liu.knbatch.dao.KNDB4010Dao;
 import com.liu.knbatch.dao.KNDB4020Dao;
 import com.liu.knbatch.entity.KNDB1010Entity;
+import com.liu.knbatch.entity.KNDB2040Entity;
 import com.liu.knbatch.entity.KNDB4010Entity;
 import com.liu.knbatch.entity.KNDB4020Entity;
 import com.liu.knbatch.service.SimpleEmailService;
@@ -140,6 +142,29 @@ class MailMixupTest {
     }
 
     @Test
+    @DisplayName("KNDB2040 执行失败时，维护者收到执行日志，用户收到看得懂的说明")
+    void kndb2040Fails() throws Exception {
+        Tasklet tasklet = inject(new KNDB2040Tasklet());
+        KNDB2040Dao dao = kndb2040Dao();
+        when(dao.getRegisteredDocument(any(), any(), any(), any())).thenReturn(new KNDB2040Entity());
+        ReflectionTestUtils.setField(tasklet, "kndb2040Dao", dao);
+        ChunkContext context = mock(ChunkContext.class, RETURNS_DEEP_STUBS);
+        when(context.getStepContext().getJobParameters()).thenReturn(KNDB2040_PARAMS);
+
+        assertThrows(IllegalStateException.class, () -> tasklet.execute(null, context));
+
+        assertEquals(2, sent.size());
+        assertEquals("KNDB2040-developer@example.com", sent.get(0).getTo()[0]);
+        assertTrue(sent.get(0).getText().contains("错误信息: 这次升级的档案已经登记过"));
+        assertEquals("[KNBatch] KNDB2040 执行失败", sent.get(1).getSubject());
+        assertEquals(List.of("老师您好：\n\n"
+                + "您刚才执行的「学生指定月课费金额修正」没有成功，课程级别、课费和学生档案都没有改动。\n\n"
+                + "学生：学生0000\n科目：Piano\n升级后的级别：Grade4-Grade5\n起价年月：2026 年 3 月\n\n"
+                + "系统已经给维护人员发送了邮件，请他们处理这个问题。\n"
+                + "请您稍后再执行一次。如果还是失败，请等维护人员处理好以后再执行。"), teacherMails());
+    }
+
+    @Test
     @DisplayName("KNDB4010 同时执行两次，邮件里各写各的周")
     void kndb4010Twice() throws Exception {
         runTogether(kndb4010(0), "20260906", "20260913");
@@ -183,7 +208,21 @@ class MailMixupTest {
     private Tasklet inject(Tasklet tasklet) {
         ReflectionTestUtils.setField(tasklet, "mailDao", mailDao);
         ReflectionTestUtils.setField(tasklet, "emailService", emailService);
+        if (tasklet instanceof KNDB2040Tasklet) {
+            ReflectionTestUtils.setField(tasklet, "kndb2040Dao", kndb2040Dao());
+        }
         return tasklet;
+    }
+
+    private static final Map<String, Object> KNDB2040_PARAMS = Map.of("stuId", "stu", "subjectId", "sub",
+            "newSubjectSubId", "sub-eda", "newLessonFee", 80.0, "newLessonFeeAdjusted", 0.0,
+            "startYearMonth", "2026-03", "forceExecute", "false");
+
+    private KNDB2040Dao kndb2040Dao() {
+        KNDB2040Dao dao = mock(KNDB2040Dao.class, withSettings().stubOnly());
+        when(dao.getNamesForMail("stu", "sub", "sub-eda", 2026)).thenReturn(
+                Map.of("stuName", "学生0000", "subjectName", "Piano", "subjectSubName", "Grade4-Grade5"));
+        return dao;
     }
 
     /** 只执行作业里发邮件的部分。文字参数传作业编号，成功与否传 true，其他传 null */
@@ -195,7 +234,8 @@ class MailMixupTest {
         Object[] args = Arrays.stream(method.getParameterTypes())
                 .map(type -> type == String.class ? jobId : type == boolean.class ? (Object) true
                         : type == int.class ? (Object) 0
-                        : type == List.class ? (Object) List.of() : null)
+                        : type == List.class ? (Object) List.of()
+                        : type == Map.class ? (Object) KNDB2040_PARAMS : null)
                 .toArray();
         method.invoke(tasklet, args);
     }

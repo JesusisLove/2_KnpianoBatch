@@ -62,6 +62,18 @@
           AND subject_year = #{startYear}
     </select>
 
+    <!-- 执行失败时给用户的邮件里用的名称（学生姓名、科目名称、升级后的级别名称） -->
+    <select id="getNamesForMail" resultType="map">
+        SELECT
+            (SELECT stu_name FROM t_mst_student WHERE stu_id = #{stuId}) AS stuName,
+            (SELECT subject_name FROM t_mst_subject WHERE subject_id = #{subjectId}) AS subjectName,
+            (SELECT subject_sub_name
+               FROM t_info_subject_edaban
+              WHERE subject_id = #{subjectId}
+                AND subject_sub_id = #{subjectSubId}
+                AND subject_year = #{startYear}) AS subjectSubName
+    </select>
+
     <!-- 这次升级已经登记的档案（条件就是档案表的主键，最多一条） -->
     <select id="getRegisteredDocument" resultType="com.liu.knbatch.entity.KNDB2040Entity">
         SELECT
