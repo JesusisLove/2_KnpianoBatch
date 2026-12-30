@@ -356,6 +356,24 @@
                             </tr>
                         </tbody>
                     </table>
+
+                    <!-- 需要修正的已支付课费（没有时不显示） -->
+                    <div id="paidFeeArea" class="d-none">
+                        <p class="mb-2 font-weight-bold">下面的课费已经支付。要一起修正的，请打勾：</p>
+                        <table class="table table-sm table-bordered text-center">
+                            <thead class="bg-light">
+                                <tr>
+                                    <th>修正</th>
+                                    <th>月份</th>
+                                    <th>课程种别</th>
+                                    <th>应支付</th>
+                                    <th>已支付</th>
+                                </tr>
+                            </thead>
+                            <tbody id="paidFeeList"></tbody>
+                        </table>
+                        <p class="text-muted mb-0">只修正课程级别和课费，不会改动学生已经支付的金额。</p>
+                    </div>
                 </div>
                 <div class="modal-footer">
                     <button type="button" class="btn btn-secondary" data-dismiss="modal">取消</button>
@@ -601,7 +619,32 @@
             $('#confirmUnitPrice').text(unitPrice + '');
             $('#confirmMonthlyFee').text((unitPrice * 4) + '');
 
-            $('#confirmModal').modal('show');
+            // 取需要修正的已支付课费，有的话列在确认框里，默认都不勾
+            $.get('/kndb2040/paidFeeList', {
+                stuId: $('#stuId').val(),
+                subjectId: $('#subjectId').val(),
+                newSubjectSubId: $('#newSubjectSubId').val(),
+                unitPrice: unitPrice,
+                startYear: $('#startYear').val(),
+                startMonth: $('#startMonth').val()
+            }, function (list) {
+                var typeNames = { 0: '课结算', 1: '月计划', 2: '月加课' };
+                var $list = $('#paidFeeList').empty();
+                $.each(list, function (i, fee) {
+                    $('<tr>').append(
+                        $('<td>').append($('<input type="checkbox" class="paid-fee-check">').val(fee.lsnFeeId)),
+                        $('<td>').text(fee.lsnMonth),
+                        $('<td>').text(typeNames[fee.lessonType]),
+                        $('<td>').text(fee.feeBefore + ' → ' + fee.feeAfter),
+                        $('<td>').text(fee.lsnPay)
+                    ).appendTo($list);
+                });
+                $('#paidFeeArea').toggleClass('d-none', list.length === 0);
+                $('#confirmModal').modal('show');
+            }).fail(function () {
+                // 取不到列表时不显示确认框，避免老师不知道有已支付的课费就执行
+                alert('取得已支付课费失败，请重试。');
+            });
         }
 
         // ===== 确认执行 → AJAX 提交 =====
@@ -626,7 +669,9 @@
                     newLessonFeeAdjusted: $('#newLessonFeeAdjustedInput').val().trim() || '0',
                     startYear: $('#startYear').val(),
                     startMonth: $('#startMonth').val(),
-                    forceExecute: forceExecute
+                    forceExecute: forceExecute,
+                    // 勾选的已支付课费的课费编号，用逗号连接
+                    paidFeeIds: $('.paid-fee-check:checked').map(function () { return this.value; }).get().join(',')
                 },
                 success: function (data) {
                     if (data.success) {

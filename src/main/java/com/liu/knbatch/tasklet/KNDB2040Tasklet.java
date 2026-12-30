@@ -21,6 +21,7 @@ import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.List;
 import java.util.Map;
+import java.util.stream.Collectors;
 
 /**
  * KNDB2040 学生指定月课费金额修正 业务处理任务
@@ -31,7 +32,7 @@ import java.util.Map;
  * 2. 更新课程表：旧级别的课改成新级别
  * 3. 更新课费表：已经产生课费、还没付钱（own_flg=0）的课，课费改成新价格
  *    - lessonType=1（月计划课）且 lsn_fee=0 的第5节保持 0
- * 还没签到的课没有课费，只做第 2 步；已经付了钱的课，级别和课费都不改。
+ * 还没签到的课没有课费，只做第 2 步；已经付了钱的课，老师在画面上勾选了才改级别和课费，支付表不改。
  * 以上处理在同一事务内执行。
  * 执行成功时不发邮件。执行失败时先给程序维护者发执行日志，再给用户发一封说明，告诉用户没有成功、已经通知维护人员。
  *
@@ -136,9 +137,18 @@ public class KNDB2040Tasklet implements Tasklet {
                     + (nextAdjustedDate != null ? " 到 " + nextAdjustedDate + " 的前一天" : " 开始，一直到最后"));
             logger.info("修正范围: 开始={}, 下一条档案的调整日期={}", adjustedDate, nextAdjustedDate);
 
-            // 取区间里要修正的课：没有课费的课 + 有课费但还没付钱的课。已经付了钱的课不取出来
+            // 老师勾选的已支付课费的课费编号（没有勾选时是空的列表）
+            List<String> paidFeeIds = params.entrySet().stream()
+                    .filter(entry -> entry.getKey().startsWith("paidFeeId"))
+                    .map(entry -> (String) entry.getValue())
+                    .collect(Collectors.toList());
+            addLog(logContent, "老师勾选的已支付课费: " + (paidFeeIds.isEmpty() ? "没有" : String.join(", ", paidFeeIds)));
+            logger.info("老师勾选的已支付课费: {}", paidFeeIds);
+
+            // 取区间里要修正的课：没有课费的课 + 有课费但还没付钱的课 + 老师勾选的已支付的课
+            // 老师没有勾选的已支付的课不取出来
             List<KNDB2040Entity> lessonList = kndb2040Dao.getLessonListToFix(
-                    stuId, subjectId, adjustedDate, nextAdjustedDate);
+                    stuId, subjectId, adjustedDate, nextAdjustedDate, paidFeeIds);
 
             int lessonUpdatedCount = 0;
             for (KNDB2040Entity lesson : lessonList) {

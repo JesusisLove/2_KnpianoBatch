@@ -125,10 +125,53 @@
     </insert>
 
     <!--
+        取修正范围内需要修正的已支付课费（画面上给老师勾选用）
+        修正前的单价用课费表现在的课费。课费是 0 的（月计划课第 5 节），用学费画面的视图里的单价
+        上课比例取自学费画面的视图，视图里查不到时（例如课程的级别没有对应的档案）当作 1
+        需要修正：级别不是新级别，或者课费不是新单价（课费是 0 的月计划课，不看课费）
+        课费的字段是 float，有小数误差，所以用「相差 0.01 以上」判断，不用「不相等」
+    -->
+    <select id="getPaidFeeList" resultType="map">
+        SELECT
+            fee.lsn_fee_id     AS lsnFeeId,
+            MAX(fee.lsn_month) AS lsnMonth,
+            lsn.lesson_type    AS lessonType,
+            CASE WHEN lsn.lesson_type = 1
+                 THEN MAX(COALESCE(NULLIF(fee.lsn_fee, 0), v.subject_price, 0)) * 4
+                 ELSE SUM(COALESCE(NULLIF(fee.lsn_fee, 0), v.subject_price, 0) * COALESCE(v.lsn_count, 1)) END AS feeBefore,
+            CASE WHEN lsn.lesson_type = 1
+                 THEN #{unitPrice} * 4
+                 ELSE SUM(#{unitPrice} * COALESCE(v.lsn_count, 1)) END AS feeAfter,
+            (SELECT SUM(pay.lsn_pay)
+               FROM t_info_lesson_pay pay
+              WHERE pay.lsn_fee_id = fee.lsn_fee_id) AS lsnPay
+        FROM t_info_lesson lsn
+        INNER JOIN t_info_lesson_fee fee
+                ON fee.lesson_id = lsn.lesson_id
+               AND fee.del_flg = 0
+               AND fee.own_flg = 1
+        LEFT JOIN v_info_lesson_fee_connect_lsn_and_extraToScheDataCorrect v
+               ON v.lesson_id = fee.lesson_id
+              AND v.lsn_fee_id = fee.lsn_fee_id
+        WHERE lsn.stu_id = #{stuId}
+          AND lsn.subject_id = #{subjectId}
+          AND lsn.del_flg = 0
+          AND lsn.schedual_date >= #{startDate}
+        <if test="nextAdjustedDate != null">
+          AND lsn.schedual_date &lt; #{nextAdjustedDate}
+        </if>
+          AND (lsn.subject_sub_id != #{newSubjectSubId}
+               OR (ABS(fee.lsn_fee - #{unitPrice}) >= 0.01
+                   AND NOT (lsn.lesson_type = 1 AND fee.lsn_fee = 0)))
+        GROUP BY fee.lsn_fee_id, lsn.lesson_type
+        ORDER BY lsnMonth, lsnFeeId
+    </select>
+
+    <!--
         取区间里要修正的课（STEP 2、STEP 3 用）
         区间：排课日期 >= 起价年月的1日，并且 < 下一条档案的调整日期（没有下一条时不限制结束）
         LEFT JOIN 课费表：没有课费的课（还没签到）也要取出来，这时 lsnFeeId 为 null
-        NOT EXISTS：已经付了钱的课（包括预支付）不取出来，级别和课费都不改
+        NOT EXISTS：已经付了钱的课（包括预支付）不取出来，级别和课费都不改。老师勾选的（paidFeeIds）除外
     -->
     <select id="getLessonListToFix" resultType="com.liu.knbatch.entity.KNDB2040Entity">
         SELECT
@@ -154,6 +197,12 @@
               WHERE paid.lesson_id = lsn.lesson_id
                 AND paid.del_flg = 0
                 AND paid.own_flg = 1
+            <if test="paidFeeIds != null and paidFeeIds.size() > 0">
+                AND paid.lsn_fee_id NOT IN
+                <foreach collection="paidFeeIds" item="paidFeeId" open="(" separator="," close=")">
+                    #{paidFeeId}
+                </foreach>
+            </if>
           )
         ORDER BY lsn.schedual_date, lsn.lesson_id
     </select>

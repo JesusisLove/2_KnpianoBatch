@@ -128,6 +128,24 @@ public class KNDB2040Controller {
     }
 
     /**
+     * AJAX: 取修正范围内需要修正的已支付课费，给老师勾选。没有时返回空列表
+     * unitPrice：这次修正使用的单价（强制执行时是档案里登记的单价）
+     */
+    @GetMapping("/kndb2040/paidFeeList")
+    @ResponseBody
+    public List<Map<String, Object>> getPaidFeeList(
+            @RequestParam String stuId,
+            @RequestParam String subjectId,
+            @RequestParam String newSubjectSubId,
+            @RequestParam double unitPrice,
+            @RequestParam int startYear,
+            @RequestParam int startMonth) {
+        Date startDate = Date.valueOf(String.format("%04d-%02d-01", startYear, startMonth));
+        Date nextAdjustedDate = kndb2040Dao.getNextAdjustedDate(stuId, subjectId, startDate);
+        return kndb2040Dao.getPaidFeeList(stuId, subjectId, newSubjectSubId, unitPrice, startDate, nextAdjustedDate);
+    }
+
+    /**
      * 执行修正：接收 AJAX 请求，触发 Spring Batch Job，返回 JSON 结果
      */
     @PostMapping("/kndb2040/execute")
@@ -141,13 +159,14 @@ public class KNDB2040Controller {
             @RequestParam(required = false, defaultValue = "0") double newLessonFeeAdjusted,
             @RequestParam int startYear,
             @RequestParam int startMonth,
-            @RequestParam(required = false, defaultValue = "false") boolean forceExecute) {
+            @RequestParam(required = false, defaultValue = "false") boolean forceExecute,
+            @RequestParam(required = false) List<String> paidFeeIds) {   // 老师勾选的已支付课费的课费编号
 
         String startYearMonth = String.format("%04d-%02d", startYear, startMonth);
         Map<String, Object> result = new HashMap<>();
 
         try {
-            JobParameters params = new JobParametersBuilder()
+            JobParametersBuilder builder = new JobParametersBuilder()
                     .addString("baseDate", LocalDate.now().format(DateTimeFormatter.ofPattern("yyyyMMdd")))
                     .addString("jobMode", "MANUAL")
                     .addString("businessModule", "KNDB2040")
@@ -159,8 +178,15 @@ public class KNDB2040Controller {
                     .addDouble("newLessonFeeAdjusted", newLessonFeeAdjusted)
                     .addString("startYearMonth", startYearMonth)
                     .addString("forceExecute", String.valueOf(forceExecute))
-                    .addLong("timestamp", System.currentTimeMillis())
-                    .toJobParameters();
+                    .addLong("timestamp", System.currentTimeMillis());
+            // 每个课费编号单独作为一个参数（paidFeeId0、paidFeeId1…）：
+            // 作业参数的一个文字值最多 250 个字符，用逗号连成一个参数的话，课费多时会超过
+            if (paidFeeIds != null) {
+                for (int i = 0; i < paidFeeIds.size(); i++) {
+                    builder.addString("paidFeeId" + i, paidFeeIds.get(i));
+                }
+            }
+            JobParameters params = builder.toJobParameters();
 
             // 作业失败时 run() 不会抛出异常，要看执行结果
             JobExecution execution = jobLauncher.run(kndb2040Job, params);

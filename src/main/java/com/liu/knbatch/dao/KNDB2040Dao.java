@@ -63,12 +63,25 @@ public interface KNDB2040Dao {
     /** INSERT 学生档案新记录（STEP 1） */
     void insertStudentDocument(@Param("doc") KNDB2040Entity doc);
 
-    /** 取区间里要修正的课（STEP 2、STEP 3 用，不包括已经付了钱的课） */
+    /**
+     * 取修正范围内需要修正的已支付课费（一笔课费一行）
+     * 返回：lsnFeeId / lsnMonth / lessonType / feeBefore（应支付 修正前）/ feeAfter（应支付 修正后）/ lsnPay（已支付）
+     */
+    List<Map<String, Object>> getPaidFeeList(
+            @Param("stuId") String stuId,
+            @Param("subjectId") String subjectId,
+            @Param("newSubjectSubId") String newSubjectSubId,
+            @Param("unitPrice") double unitPrice,
+            @Param("startDate") Date startDate,
+            @Param("nextAdjustedDate") Date nextAdjustedDate);
+
+    /** 取区间里要修正的课（STEP 2、STEP 3 用。已经付了钱的课，只包括 paidFeeIds 里的） */
     List<KNDB2040Entity> getLessonListToFix(
             @Param("stuId") String stuId,
             @Param("subjectId") String subjectId,
             @Param("startDate") Date startDate,
-            @Param("nextAdjustedDate") Date nextAdjustedDate);
+            @Param("nextAdjustedDate") Date nextAdjustedDate,
+            @Param("paidFeeIds") List<String> paidFeeIds);
 
     /** UPDATE 课费金额（STEP 3） */
     void updateLsnFee(
