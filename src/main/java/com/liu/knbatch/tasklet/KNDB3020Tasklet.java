@@ -73,7 +73,7 @@ public class KNDB3020Tasklet implements Tasklet {
                 .getJobParameters().get("jobMode");
 
         // 只处理今年。在 try 之前抛出，所以不更新数据，也不发邮件
-        // （今年取自 Java 的新加坡时间。1/1 00:40 时 MySQL 是 UTC，还是旧一年，不能用 CURDATE()）
+        // （今年取自 Java 的新加坡时间。1/1 00:10 时 MySQL 是 UTC，还是旧一年，不能用 CURDATE()）
         int year = LocalDate.parse(baseDate, DATE_FORMATTER).getYear();
         int currentYear = LocalDate.now().getYear();
         if (year != currentYear) {
