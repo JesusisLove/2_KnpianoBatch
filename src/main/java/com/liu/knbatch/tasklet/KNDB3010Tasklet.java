@@ -26,7 +26,7 @@ import org.springframework.stereotype.Component;
  * 业务逻辑：
  * 1. 新年度 = 基准日 baseDate 的年份；来源年度 = 新年度 − 1
  *    baseDate 只接受 4 位年份或 8 位合法日期，其他格式作业失败（parseNewYear）
- *    （不用 MySQL 的 CURDATE()：MySQL 是 UTC，新加坡时间 1/1 00:15 时它还是旧一年）
+ *    （不用 MySQL 的 CURDATE()：MySQL 是 UTC，新加坡时间 1/1 00:10 时它还是旧一年）
  * 2. 来源年度没有记录时，不复制，作业正常结束；同时发出警告「来源年度没有记录，未生成新年度」：
  *    手动执行时显示在批处理画面的执行结果里（经由 JobExecution 的 ExecutionContext 交给画面），
  *    邮件的标题和正文开头也标出该警告
