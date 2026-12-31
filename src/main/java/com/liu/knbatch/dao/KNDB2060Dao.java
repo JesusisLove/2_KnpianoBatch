@@ -15,7 +15,7 @@ import java.util.List;
 @Mapper
 public interface KNDB2060Dao {
 
-    /** 收集：本年度上满 43 节、且不在清单表里的学生 + 科目 */
+    /** 收集：本年度上满年度计划总课时、且不在清单表里的学生 + 科目 */
     List<KNDB2060Entity> getNewlyReachedStudents(@Param("year") String year);
 
     /** 生成：调用存储过程生成指定学生、科目、月份的空月课费 */

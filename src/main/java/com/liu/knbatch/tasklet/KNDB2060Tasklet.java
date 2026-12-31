@@ -25,7 +25,7 @@ import java.util.List;
  * KNDB2060 空月课费自动生成 业务处理任务
  *
  * 业务逻辑：
- * 1. 收集：本年度上满 43 节、且不在清单表（t_batch_empty_month_stu_list）里的按月支付的科目（以学生 + 科目为单位）
+ * 1. 收集：本年度上满年度计划总课时、且不在清单表（t_batch_empty_month_stu_list）里的按月支付的科目（以学生 + 科目为单位）
  * 2. 生成：为每个学生一次性生成剩下的全部空月（达成月份的下个月 ～ 12 月）
  *    - Web 画面已手动生成的月份跳过
  *    - 全部成功的学生登记到清单表；失败的学生不登记，继续处理下一个学生
@@ -74,7 +74,7 @@ public class KNDB2060Tasklet implements Tasklet {
             addLog(logContent, "基准日期: " + baseDate + "，处理年度: " + year);
             logger.info("基准日期: {}，处理年度: {}", baseDate, year);
 
-            // STEP 1: 收集（上满 43 节、且不在清单表里的学生 + 科目）
+            // STEP 1: 收集（上满年度计划总课时、且不在清单表里的学生 + 科目）
             List<KNDB2060Entity> targetList = kndb2060Dao.getNewlyReachedStudents(year);
             addLog(logContent, "步骤1: 收集完了 - 新上满的学生件数: " + targetList.size());
             logger.info("步骤1: 收集完了 - 新上满的学生件数: {}", targetList.size());

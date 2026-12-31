@@ -5,9 +5,9 @@
 <mapper namespace="com.liu.knbatch.dao.KNDB2060Dao">
 
     <!--
-        收集：本年度上满 43 节、且不在清单表里的学生 + 科目
+        收集：本年度上满年度计划总课时、且不在清单表里的学生 + 科目
         ※ 复制自 knpiano 工程 Kn02F006EmptyLessonFeeMapper.xml 的 getStudentsReached43Lessons
-          修改 43 节判断规则时，两边需同时修改
+          修改上满的判断规则时，两边需同时修改
         ※ 与原 SQL 的差异：去掉累计课程数列（批处理不使用）；追加 NOT EXISTS（清单表）
     -->
     <select id="getNewlyReachedStudents" resultType="com.liu.knbatch.entity.KNDB2060Entity">
@@ -23,11 +23,11 @@
             FROM v_info_lesson_fee_connect_lsn_and_extraToScheDataCorrect vLsn
             WHERE vLsn.lesson_type = 1  -- 按月支付的科目（月计划课）
               AND vLsn.lsn_month BETWEEN CONCAT(#{year}, '-01') AND CONCAT(#{year}, '-12')  -- 指定年度
-              AND vLsn.lesson_id NOT LIKE 'kn-lsn-tmp-%'  -- 排除临时课程（虚拟课不计入43节）
+              AND vLsn.lesson_id NOT LIKE 'kn-lsn-tmp-%'  -- 排除临时课程（虚拟课不计入已上课时）
             GROUP BY vLsn.stu_id, vLsn.stu_name, vLsn.subject_id, vLsn.subject_name, vLsn.lsn_month
         ),
         cumulative_summary AS (
-            -- 计算累计课程数，找出达到43节课的月份
+            -- 计算累计课程数，找出达到年度计划总课时的月份
             SELECT
                 stu_id,
                 stu_name,
@@ -38,7 +38,18 @@
                 SUM(monthly_count) OVER (
                     PARTITION BY stu_id, subject_id
                     ORDER BY lsn_month
-                ) AS cumulative_count
+                ) AS cumulative_count,
+                -- 该月所在档案区间的年度计划总课时（学生档案的 year_lsn_cnt）。为空或 0 时按 43 节
+                COALESCE(NULLIF((
+                    SELECT doc.year_lsn_cnt
+                    FROM t_info_student_document doc
+                    WHERE doc.stu_id = monthly_summary.stu_id
+                      AND doc.subject_id = monthly_summary.subject_id
+                      AND doc.pay_style = 1
+                      AND doc.adjusted_date &lt;= LAST_DAY(CONCAT(monthly_summary.lsn_month, '-01'))
+                    ORDER BY doc.adjusted_date DESC
+                    LIMIT 1
+                ), 0), 43) AS year_lsn_cnt
             FROM monthly_summary
         )
         SELECT
@@ -46,7 +57,7 @@
             cs.stu_name AS stuName,
             cs.subject_id AS subjectId,
             cs.subject_name AS subjectName,
-            CAST(SUBSTRING(MIN(CASE WHEN cs.cumulative_count >= 43 THEN cs.lsn_month END), 6, 2) AS UNSIGNED) AS monthsCompleted,
+            CAST(SUBSTRING(MIN(CASE WHEN cs.cumulative_count >= cs.year_lsn_cnt THEN cs.lsn_month END), 6, 2) AS UNSIGNED) AS monthsCompleted,
             (
                 SELECT GROUP_CONCAT(DISTINCT MONTH(tmp.schedual_date))
                 FROM t_info_lesson_tmp tmp
@@ -55,7 +66,7 @@
                   AND YEAR(tmp.schedual_date) = #{year}
             ) AS generatedMonths
         FROM cumulative_summary cs
-        WHERE cs.cumulative_count >= 43  -- 只选择达到43节课的记录
+        WHERE cs.cumulative_count >= cs.year_lsn_cnt  -- 只选择达到年度计划总课时的记录
           -- 追加：本年度已处理过的学生 + 科目除外
           AND NOT EXISTS (
               SELECT 1
