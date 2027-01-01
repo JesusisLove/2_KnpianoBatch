@@ -1,0 +1,77 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+
+<mapper namespace="com.liu.knbatch.dao.KNDB3020Dao">
+
+    <!-- 要更新的最新档案。先用视图取每个学生、每个科目最新的一条，再判断：按月付费、小于43节、学生在读、前一年度就有这个科目的档案、同一天没有登记别的级别 -->
+    <select id="getDocsToUpdate" resultType="com.liu.knbatch.entity.KNDB3020Entity">
+        SELECT v.stu_id, stu.stu_name, v.subject_id, v.subject_name,
+               v.subject_sub_id, v.subject_sub_name, v.adjusted_date, v.year_lsn_cnt
+          FROM v_latest_subject_info_from_student_document v
+         INNER JOIN t_mst_student stu ON stu.stu_id = v.stu_id AND stu.del_flg = 0
+         INNER JOIN t_info_student_document doc
+                 ON doc.stu_id = v.stu_id AND doc.subject_id = v.subject_id
+                AND doc.subject_sub_id = v.subject_sub_id AND doc.adjusted_date = v.adjusted_date
+                AND doc.del_flg = 0
+         WHERE v.pay_style = 1
+           AND v.year_lsn_cnt &lt; 43
+           AND EXISTS (SELECT 1 FROM t_info_student_document prev
+                        WHERE prev.stu_id = v.stu_id AND prev.subject_id = v.subject_id
+                          AND prev.del_flg = 0 AND prev.adjusted_date &lt;= #{prevYearEnd})
+           AND NOT EXISTS (SELECT 1 FROM t_info_student_document same
+                            WHERE same.stu_id = v.stu_id AND same.subject_id = v.subject_id
+                              AND same.adjusted_date = v.adjusted_date AND same.del_flg = 0
+                              AND same.subject_sub_id &lt;&gt; v.subject_sub_id)
+         ORDER BY v.stu_id, v.subject_id
+    </select>
+
+    <!-- 最新的日期登记了两个以上级别的科目（不更新，只提醒），一个级别一条。其中有一条是按月付费、小于43节的才取 -->
+    <select id="getSameDayDocs" resultType="com.liu.knbatch.entity.KNDB3020Entity">
+        SELECT vdoc.stu_id, vdoc.stu_name, vdoc.subject_id, vdoc.subject_name,
+               vdoc.subject_sub_id, vdoc.subject_sub_name, vdoc.adjusted_date, vdoc.year_lsn_cnt
+          FROM v_info_student_document vdoc
+         INNER JOIN (
+               SELECT v.stu_id, v.subject_id, v.adjusted_date
+                 FROM v_latest_subject_info_from_student_document v
+                INNER JOIN t_mst_student stu ON stu.stu_id = v.stu_id AND stu.del_flg = 0
+                INNER JOIN t_info_student_document doc
+                        ON doc.stu_id = v.stu_id AND doc.subject_id = v.subject_id
+                       AND doc.adjusted_date = v.adjusted_date AND doc.del_flg = 0
+                WHERE EXISTS (SELECT 1 FROM t_info_student_document prev
+                               WHERE prev.stu_id = v.stu_id AND prev.subject_id = v.subject_id
+                                 AND prev.del_flg = 0 AND prev.adjusted_date &lt;= #{prevYearEnd})
+                GROUP BY v.stu_id, v.subject_id, v.adjusted_date
+               HAVING COUNT(*) &gt; 1 AND SUM(doc.pay_style = 1 AND doc.year_lsn_cnt &lt; 43) &gt; 0
+               ) same
+            ON same.stu_id = vdoc.stu_id AND same.subject_id = vdoc.subject_id
+           AND same.adjusted_date = vdoc.adjusted_date
+         WHERE vdoc.del_flg = 0
+         ORDER BY vdoc.stu_id, vdoc.subject_id, vdoc.subject_sub_id
+    </select>
+
+    <!-- 同一个学生、同一个科目，日期更晚的档案（提前登记的新年度档案，视图取不到） -->
+    <select id="getLaterDocs" resultType="com.liu.knbatch.entity.KNDB3020Entity">
+        SELECT vdoc.stu_id, vdoc.stu_name, vdoc.subject_id, vdoc.subject_name,
+               vdoc.subject_sub_id, vdoc.subject_sub_name, vdoc.adjusted_date, vdoc.year_lsn_cnt
+          FROM v_info_student_document vdoc
+         WHERE vdoc.stu_id = #{stuId}
+           AND vdoc.subject_id = #{subjectId}
+           AND vdoc.adjusted_date &gt; #{adjustedDate}
+           AND vdoc.pay_style = 1
+           AND vdoc.year_lsn_cnt &lt; 43
+           AND vdoc.del_flg = 0
+         ORDER BY vdoc.adjusted_date
+    </select>
+
+    <!-- 按主键更新固定总课时 -->
+    <update id="updateYearLsnCnt">
+        UPDATE t_info_student_document
+           SET year_lsn_cnt = #{yearLsnCnt},
+               update_date  = NOW()
+         WHERE stu_id         = #{doc.stuId}
+           AND subject_id     = #{doc.subjectId}
+           AND subject_sub_id = #{doc.subjectSubId}
+           AND adjusted_date  = #{doc.adjustedDate}
+    </update>
+
+</mapper>

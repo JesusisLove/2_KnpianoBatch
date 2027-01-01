@@ -1,0 +1,71 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+
+<mapper namespace="com.liu.knbatch.dao.KNDB1010Dao">
+
+    <!-- 查找修正对象：课程表的级别和学生最新档案不一致的课
+        产生的原因：学生升级后，已经排好的课仍然是旧级别
+        （例：当月最后一周自动排课时，把次月第一周的课排成了旧级别；或者老师在升级的月份里才登记档案）
+        1. 直接查课程表，不用 v_info_lesson：这个视图只包含今年有价格的级别，会漏掉没有今年价格的旧级别
+        2. 已经付了钱的课（own_flg = 1，包括预支付）除外
+        3. 级别名称取自今年的价格表，取不到时用级别ID代替
+    -->
+    <select id="getLessonListToFix" resultType="com.liu.knbatch.entity.KNDB1010Entity">
+        SELECT
+            lsn.lesson_id                                   AS lessonId,
+            lsn.stu_id                                      AS stuId,
+            doc.stu_name                                    AS stuName,
+            lsn.subject_id                                  AS subjectId,
+            doc.subject_name                                AS subjectName,
+            lsn.subject_sub_id                              AS subjectSubId,
+            COALESCE(old.subject_sub_name, lsn.subject_sub_id) AS subjectSubName,
+            doc.subject_sub_id                              AS newSubjectSubId,
+            COALESCE(doc.subject_sub_name, doc.subject_sub_id) AS newSubjectSubName,
+            lsn.lesson_type                                 AS lessonType,
+            fee.lsn_fee_id                                  AS lsnFeeId,
+            COALESCE(fee.lsn_fee, 0)                        AS lsnFee,
+            CASE WHEN doc.lesson_fee_adjusted > 0
+                 THEN doc.lesson_fee_adjusted
+                 ELSE doc.lesson_fee END                    AS newLsnFee,
+            DATE_FORMAT(lsn.schedual_date, '%Y-%m-%d')      AS schedualDate
+        FROM t_info_lesson lsn
+        INNER JOIN v_latest_subject_info_from_student_document doc
+                ON doc.stu_id = lsn.stu_id
+               AND doc.subject_id = lsn.subject_id
+        LEFT JOIN v_info_subject_edaban old
+               ON old.subject_id = lsn.subject_id
+              AND old.subject_sub_id = lsn.subject_sub_id
+        LEFT JOIN t_info_lesson_fee fee
+               ON fee.lesson_id = lsn.lesson_id
+              AND fee.del_flg = 0
+        WHERE LEFT(lsn.schedual_date, 7) = #{targetMonth}
+          AND lsn.del_flg = 0
+          AND lsn.subject_sub_id != doc.subject_sub_id
+          AND NOT EXISTS (
+              SELECT 1
+              FROM t_info_lesson_fee paid
+              WHERE paid.lesson_id = lsn.lesson_id
+                AND paid.del_flg = 0
+                AND paid.own_flg = 1
+          )
+        ORDER BY lsn.stu_id, lsn.subject_id, lsn.schedual_date
+    </select>
+
+    <!-- 更新课程表的级别 -->
+    <update id="updateLessonSubjectSubId">
+        UPDATE t_info_lesson
+        SET subject_sub_id = #{newSubjectSubId},
+            update_date    = NOW()
+        WHERE lesson_id = #{lessonId}
+    </update>
+
+    <!-- 更新课费表的课费 -->
+    <update id="updateLsnFee">
+        UPDATE t_info_lesson_fee
+        SET lsn_fee     = #{newFee},
+            update_date = NOW()
+        WHERE lsn_fee_id = #{lsnFeeId}
+          AND lesson_id  = #{lessonId}
+    </update>
+
+</mapper>
