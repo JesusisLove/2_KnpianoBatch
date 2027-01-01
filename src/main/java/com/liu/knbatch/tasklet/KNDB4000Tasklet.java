@@ -217,7 +217,7 @@ public class KNDB4000Tasklet implements Tasklet {
                 if (!mailInfo.getEmailToUser().isEmpty()){
                     String mailContent = mailInfo.getMailContentForUser();
                     String currentYear = String.valueOf(LocalDate.now().getYear());
-                    mailContent.replace("YYYY", currentYear);
+                    mailContent = mailContent.replace("YYYY", currentYear);
                 
                     emailService.sendBatchNotification(mailInfo.getEmailFrom(), mailInfo.getEmailToUser(),
                             jobName, description, success, mailContent);
